@@ -262,17 +262,20 @@ inline std::vector<Voice> voicesFor (Kind k)
         case Kind::Double:     return { { 0, -9.0f, 1.0f, 22.0f, -0.75f, -3.0f }, { 0, 8.0f, 1.0f, 34.0f, 0.75f, -3.0f } };
         case Kind::ThirdAbove: return { { 2, 0.0f, 1.0f, 12.0f, -0.35f, -4.0f }, { 2, 7.0f, 1.0f, 28.0f, 0.35f, -6.0f } };
         case Kind::FifthBelow: return { { -4, 0.0f, 1.0f, 14.0f, 0.35f, -4.0f }, { -4, -6.0f, 1.0f, 30.0f, -0.35f, -6.0f } };
-        // gospel: men an octave down, the line's own octave, women an octave up; warm, a little loose
-        case Kind::Choir:      return { { 0, -8.0f, 0.96f, 18.0f, -0.6f,  -8.0f,   0.0f, 14.0f, 0.8f },
-                                        { 0,  7.0f, 1.04f, 34.0f,  0.55f, -8.0f,   0.0f, 16.0f, 0.8f },
-                                        { 0, -3.0f, 0.92f, 52.0f, -0.2f,  -9.0f,   0.0f, 18.0f, 0.9f },
-                                        { 0, 11.0f, 1.00f, 27.0f,  0.85f, -9.0f,   0.0f, 15.0f, 0.8f },
-                                        { 0, -6.0f, 0.90f, 30.0f, -0.4f,  -9.0f, -12.0f, 16.0f, 0.7f },
-                                        { 0,  8.0f, 0.86f, 44.0f,  0.35f,-10.0f, -12.0f, 18.0f, 0.7f },
-                                        { 0,  2.0f, 0.93f, 22.0f,  0.75f,-11.0f, -12.0f, 14.0f, 0.8f },
-                                        { 0,  5.0f, 1.10f, 24.0f,  0.4f, -11.0f,  12.0f, 15.0f, 0.9f },
-                                        { 0, -9.0f, 1.14f, 40.0f, -0.5f, -12.0f,  12.0f, 17.0f, 0.9f },
-                                        { 0,  3.0f, 1.08f, 33.0f, -0.85f,-12.0f,  12.0f, 16.0f, 0.9f } };
+        // gospel: many different singers on the line's own notes, spread wide, with a bright layer an octave up
+        // and only a hint of the octave below
+        case Kind::Choir:      return { { 0, -8.0f, 0.90f, 18.0f, -1.0f,  -8.0f,   0.0f, 14.0f, 0.8f },
+                                        { 0,  7.0f, 0.95f, 34.0f,  0.95f, -8.0f,   0.0f, 16.0f, 0.8f },
+                                        { 0, -3.0f, 0.99f, 52.0f, -0.6f,  -8.0f,   0.0f, 18.0f, 0.9f },
+                                        { 0, 11.0f, 1.03f, 27.0f,  0.65f, -8.0f,   0.0f, 15.0f, 0.8f },
+                                        { 0, -6.0f, 1.07f, 30.0f, -0.3f,  -9.0f,   0.0f, 16.0f, 0.8f },
+                                        { 0,  4.0f, 1.12f, 44.0f,  0.3f,  -9.0f,   0.0f, 17.0f, 0.9f },
+                                        { 0,  5.0f, 1.08f, 24.0f,  0.9f,  -9.0f,  12.0f, 15.0f, 0.9f },
+                                        { 0, -9.0f, 1.14f, 40.0f, -0.9f,  -9.0f,  12.0f, 17.0f, 0.9f },
+                                        { 0,  3.0f, 1.10f, 33.0f, -0.45f,-10.0f,  12.0f, 16.0f, 0.9f },
+                                        { 0, -4.0f, 1.16f, 28.0f,  0.45f,-10.0f,  12.0f, 16.0f, 0.9f },
+                                        { 0, -6.0f, 0.88f, 30.0f, -0.2f, -21.0f, -12.0f, 16.0f, 0.7f },
+                                        { 0,  8.0f, 0.86f, 44.0f,  0.2f, -21.0f, -12.0f, 18.0f, 0.7f } };
         // kids: small voices (bright formants), mostly an octave up, looser timing and pitch
         case Kind::KidsChoir:  return { { 0, -7.0f, 1.20f, 20.0f, -0.5f,  -8.0f,   0.0f, 20.0f, 1.0f },
                                         { 0,  9.0f, 1.25f, 38.0f,  0.6f,  -8.0f,   0.0f, 22.0f, 1.1f },
@@ -288,9 +291,9 @@ inline std::vector<Voice> voicesFor (Kind k)
                                         { 0, -2.0f, 0.97f, 28.0f,  0.15f, -9.0f,   0.0f, 24.0f, 0.5f, 3.0f },
                                         { 0, 10.0f, 0.88f, 48.0f, -0.85f, -9.0f,   0.0f, 28.0f, 0.6f, 4.0f },
                                         { 0,  4.0f, 0.92f, 22.0f,  0.85f, -9.0f,   0.0f, 24.0f, 0.5f, 3.5f },
-                                        { 0, -8.0f, 0.88f, 32.0f, -0.35f,-10.0f, -12.0f, 24.0f, 0.5f, 3.0f },
-                                        { 0,  6.0f, 0.85f, 42.0f,  0.4f, -10.0f, -12.0f, 26.0f, 0.5f, 3.0f },
-                                        { 0, -4.0f, 0.90f, 26.0f, -0.7f, -11.0f, -12.0f, 22.0f, 0.5f, 3.5f } };
+                                        { 0, -8.0f, 0.88f, 32.0f, -0.35f,-15.0f, -12.0f, 24.0f, 0.5f, 3.0f },
+                                        { 0,  6.0f, 0.85f, 42.0f,  0.4f, -15.0f, -12.0f, 26.0f, 0.5f, 3.0f },
+                                        { 0, -4.0f, 0.90f, 26.0f, -0.7f, -16.0f, -12.0f, 22.0f, 0.5f, 3.5f } };
     }
     return {};
 }
@@ -333,15 +336,30 @@ inline juce::AudioBuffer<float> make (const juce::AudioBuffer<float>& in, double
         const auto one = sing (part, sr, s, v);
         for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, a, one, ch, 0, b - a);
     }
-    // a choir sits about as loud as the vocal it came from (many voices add up)
+    // a choir: the lows cleaned up and a lot more air and presence (a stack of voices goes dull and muddy), and
+    // louder than the vocal it came from, like a choir is
     if (isChoir (k))
     {
+        const bool shout = k == Kind::ShoutChoir;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            juce::IIRFilter lo, pres, air;
+            lo.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 110.0, 0.7));
+            pres.setCoefficients (juce::IIRCoefficients::makePeakFilter (sr, 2600.0, 0.9, juce::Decibels::decibelsToGain (2.5f)));
+            air.setCoefficients (juce::IIRCoefficients::makeHighShelf (sr, 3800.0, 0.7, juce::Decibels::decibelsToGain (shout ? 4.0f : 8.0f)));
+            float* d = out.getWritePointer (ch);
+            for (int i = 0; i < n; ++i) d[i] = air.processSingleSampleRaw (pres.processSingleSampleRaw (lo.processSingleSampleRaw (d[i])));
+        }
         double ei = 0, eo = 0;
         for (int ch = 0; ch < 2; ++ch)
             for (int i = a; i < b; ++i) { ei += juce::square ((double) part.getSample (ch, i - a)); eo += juce::square ((double) out.getSample (ch, i)); }
-        if (eo > 1.0e-9) out.applyGain ((float) std::min (4.0, std::sqrt (ei / eo)));
-        const float pk = out.getMagnitude (0, n);
-        if (pk > 0.97f) out.applyGain (0.97f / pk);
+        if (eo > 1.0e-9) out.applyGain ((float) std::min (8.0, 2.0 * std::sqrt (ei / eo))); // (about 6 dB louder)
+        // its peaks held under full scale gently (a soft knee), so it can be loud without clipping
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            float* d = out.getWritePointer (ch);
+            for (int i = 0; i < n; ++i) { const float x = d[i], ax = std::abs (x); if (ax > 0.6f) d[i] = std::copysign (0.6f + 0.37f * std::tanh ((ax - 0.6f) / 0.37f), x); }
+        }
     }
     return out;
 }
