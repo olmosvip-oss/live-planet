@@ -15,6 +15,54 @@ int main (int argc, char** argv)
     lp::song::tune::Settings s;
     s.key = argc > 4 ? std::atoi (argv[4]) : 9;
     s.scale = 1;
+    if (juce::String (argv[3]) == "guides") // ChoirTest <vocal> <out> guides <key> <count>: the vocal sung N ways (its own timing and
+    {                                        // vibrato each), for AI voices to sing from
+        const int count = argc > 5 ? std::atoi (argv[5]) : 6;
+        for (int i = 0; i < count; ++i)
+        {
+            lp::song::stack::Voice v { 0, (float) ((i * 7) % 11) - 5.0f, 1.0f, 4.0f + (float) ((i * 5) % 9), 0.0f, 0.0f, 0.0f, 6.0f, 0.8f };
+            v.tone = false;
+            const auto one = lp::song::stack::sing (buf, rd->sampleRate, s, v);
+            const juce::File f (juce::String (argv[2]).upToLastOccurrenceOf (".", false, false) + " " + juce::String (i + 1) + ".wav");
+            f.deleteFile();
+            juce::WavAudioFormat wv;
+            if (std::unique_ptr<juce::AudioFormatWriter> w { wv.createWriterFor (new juce::FileOutputStream (f), rd->sampleRate, 1, 24, {}, 0) })
+            {
+                juce::AudioBuffer<float> m (1, one.getNumSamples());
+                m.copyFrom (0, 0, one, 0, 0, one.getNumSamples());
+                m.addFrom (0, 0, one, 1, 0, one.getNumSamples());
+                m.applyGain (0.5f);
+                w->writeFromAudioSampleBuffer (m, 0, m.getNumSamples());
+            }
+        }
+        return 0;
+    }
+    if (juce::String (argv[3]) == "takes") // ChoirTest <vocal> <out> takes <key> <take.wav>... (a choir of AI-sung voices)
+    {
+        std::vector<juce::AudioBuffer<float>> takes;
+        for (int i = 5; i < argc; ++i)
+        {
+            std::unique_ptr<juce::AudioFormatReader> tr { fm.createReaderFor (juce::File (argv[i])) };
+            if (tr == nullptr) continue;
+            juce::AudioBuffer<float> raw ((int) tr->numChannels, (int) tr->lengthInSamples);
+            tr->read (&raw, 0, raw.getNumSamples(), 0, true, true);
+            const double ratio = tr->sampleRate / rd->sampleRate;
+            juce::AudioBuffer<float> t (1, buf.getNumSamples());
+            t.clear();
+            juce::LagrangeInterpolator li;
+            std::vector<float> mono ((size_t) raw.getNumSamples() + 8, 0.0f);
+            for (int j = 0; j < raw.getNumSamples(); ++j) { float m = 0; for (int ch = 0; ch < raw.getNumChannels(); ++ch) m += raw.getSample (ch, j); mono[(size_t) j] = m / raw.getNumChannels(); }
+            const int outN = std::min (buf.getNumSamples(), (int) (raw.getNumSamples() / ratio) - 4);
+            if (outN > 0) li.process (ratio, mono.data(), t.getWritePointer (0), outN);
+            std::printf ("take %s: %.1f s at %.0f Hz\n", argv[i], raw.getNumSamples() / tr->sampleRate, tr->sampleRate);
+            takes.push_back (std::move (t));
+        }
+        const auto out = lp::song::stack::fromTakes (buf, takes, rd->sampleRate, s);
+        juce::File (argv[2]).deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w { wav.createWriterFor (new juce::FileOutputStream (juce::File (argv[2])), rd->sampleRate, 2, 24, {}, 0) };
+        return w != nullptr && w->writeFromAudioSampleBuffer (out, 0, out.getNumSamples()) ? 0 : 3;
+    }
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     const auto out = lp::song::stack::make (buf, rd->sampleRate, s, (lp::song::stack::Kind) juce::jlimit (0, 5, std::atoi (argv[3])));
     std::printf ("%.1f s of audio in %.1f s\n", buf.getNumSamples() / rd->sampleRate, (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0);

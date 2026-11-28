@@ -34,6 +34,7 @@ struct Voice
     float wanderMs = 0.0f;    // how far the singer drifts ahead and behind (a separate take, not a copy)
     float wobble = 0.6f;      // how unsteady its pitch is
     float drive = 0.0f;       // > 0: pushed, like shouting (a little grit, more bite)
+    bool tone = true;         // a singer: its own tone and breath (off for a guide an AI voice will sing from)
 };
 
 // one voice of the stack, at the same length as the vocal. For a choir singer (wanderMs > 0) it's sung the
@@ -145,7 +146,7 @@ inline juce::AudioBuffer<float> sing (const juce::AudioBuffer<float>& in, double
 
     std::vector<float> mixed ((size_t) total);
     for (int i = 0; i < total; ++i) mixed[(size_t) i] = 0.5f * (dst.getSample (0, i) + dst.getSample (1, i));
-    if (singer)
+    if (singer && v.tone)
     {
         // its own tone: more chest or more nose, darker or brighter, and some voices without the crisp "s"
         juce::IIRFilter body, nose, air, top;
@@ -314,6 +315,85 @@ inline const char* nameOf (Kind k)
     return "stack";
 }
 
+// a choir: the lows cleaned up and a lot more air and presence (a stack of voices goes dull and muddy), and
+// louder than the vocal it came from (`part`, which is out's a..b), like a choir is
+inline void finishChoir (juce::AudioBuffer<float>& out, const juce::AudioBuffer<float>& part, int a, int b, double sr, bool shout, bool aiVoices = false)
+{
+    const int n = out.getNumSamples();
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        juce::IIRFilter lo, pres, air;
+        // (AI-sung voices come back bright already, and thinner: warmth back, presence down, a gentler lift on top)
+        lo.setCoefficients (aiVoices ? juce::IIRCoefficients::makeLowShelf (sr, 300.0, 0.7, juce::Decibels::decibelsToGain (6.0f))
+                                     : juce::IIRCoefficients::makeHighPass (sr, 110.0, 0.7));
+        pres.setCoefficients (juce::IIRCoefficients::makePeakFilter (sr, 2600.0, 0.9, juce::Decibels::decibelsToGain (aiVoices ? -3.0f : 2.5f)));
+        air.setCoefficients (juce::IIRCoefficients::makeHighShelf (sr, aiVoices ? 6000.0 : 3800.0, 0.7, juce::Decibels::decibelsToGain (shout ? 4.0f : aiVoices ? 3.0f : 8.0f)));
+        float* d = out.getWritePointer (ch);
+        for (int i = 0; i < n; ++i) d[i] = air.processSingleSampleRaw (pres.processSingleSampleRaw (lo.processSingleSampleRaw (d[i])));
+    }
+    double ei = 0, eo = 0;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = a; i < b; ++i) { ei += juce::square ((double) part.getSample (std::min (ch, part.getNumChannels() - 1), i - a)); eo += juce::square ((double) out.getSample (ch, i)); }
+    if (eo > 1.0e-9) out.applyGain ((float) std::min (8.0, 2.0 * std::sqrt (ei / eo))); // (about 6 dB louder)
+    // its peaks held under full scale gently (a soft knee), so it can be loud without clipping
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        float* d = out.getWritePointer (ch);
+        for (int i = 0; i < n; ++i) { const float x = d[i], ax = std::abs (x); if (ax > 0.6f) d[i] = std::copysign (0.6f + 0.37f * std::tanh ((ax - 0.6f) / 0.37f), x); }
+    }
+}
+
+// where the vocal sings (a little before to a little after), or b <= a when it's silent
+inline void singingSpan (const juce::AudioBuffer<float>& in, double sr, int& a, int& b)
+{
+    const int n = in.getNumSamples();
+    a = n; b = 0;
+    for (int ch = 0; ch < in.getNumChannels(); ++ch)
+    {
+        const float* d = in.getReadPointer (ch);
+        for (int i = 0; i < n; ++i) if (std::abs (d[i]) > 1.0e-4f) { a = std::min (a, i); b = std::max (b, i); }
+    }
+    if (b <= a) return;
+    a = std::max (0, a - (int) (0.05 * sr));
+    b = std::min (n, b + (int) (0.3 * sr));
+}
+
+// a choir of real, different voices: `takes` are the vocal re-sung by AI in other voices (each the same length
+// and timing as the vocal). Each take becomes two singers (its own timing, vibrato and tone, spread across the
+// stereo), so six voices make a choir of twelve.
+inline juce::AudioBuffer<float> fromTakes (const juce::AudioBuffer<float>& vocal, const std::vector<juce::AudioBuffer<float>>& takes,
+                                           double sr, const tune::Settings& s)
+{
+    const int n = vocal.getNumSamples();
+    juce::AudioBuffer<float> out (2, n);
+    out.clear();
+    int a, b;
+    singingSpan (vocal, sr, a, b);
+    if (b <= a || takes.empty()) return out;
+    juce::AudioBuffer<float> part (2, b - a);
+    for (int ch = 0; ch < 2; ++ch) part.copyFrom (ch, 0, vocal, std::min (ch, vocal.getNumChannels() - 1), a, b - a);
+    for (int t = 0; t < (int) takes.size(); ++t)
+    {
+        const auto& tk = takes[(size_t) t];
+        juce::AudioBuffer<float> tp (2, b - a);
+        tp.clear();
+        const int len = std::min (b - a, tk.getNumSamples() - a);
+        for (int ch = 0; ch < 2 && len > 0; ++ch) tp.copyFrom (ch, 0, tk, std::min (ch, tk.getNumChannels() - 1), a, len);
+        for (int k = 0; k < 2; ++k)
+        {
+            const int idx = t * 2 + k;
+            // spread wide: the two singers of a voice on opposite sides, each voice at its own distance out
+            const float side = 0.45f + 0.55f * (float) ((t * 3) % (int) takes.size()) / (float) std::max (1, (int) takes.size() - 1);
+            Voice v { 0, (k == 0 ? -1.0f : 1.0f) * (3.0f + (float) t * 1.7f), k == 0 ? 1.0f : 1.03f, 18.0f + (float) ((idx * 7) % 30),
+                      ((k + t) % 2 == 0 ? -1.0f : 1.0f) * side, -6.0f, 0.0f, 15.0f, 0.75f };
+            const auto one = sing (tp, sr, s, v);
+            for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, a, one, ch, 0, b - a);
+        }
+    }
+    finishChoir (out, part, a, b, sr, false, true);
+    return out;
+}
+
 // the whole stack, mixed (only where the vocal sings: the silence around it is left alone)
 inline juce::AudioBuffer<float> make (const juce::AudioBuffer<float>& in, double sr, const tune::Settings& s, Kind k)
 {
@@ -336,31 +416,7 @@ inline juce::AudioBuffer<float> make (const juce::AudioBuffer<float>& in, double
         const auto one = sing (part, sr, s, v);
         for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, a, one, ch, 0, b - a);
     }
-    // a choir: the lows cleaned up and a lot more air and presence (a stack of voices goes dull and muddy), and
-    // louder than the vocal it came from, like a choir is
-    if (isChoir (k))
-    {
-        const bool shout = k == Kind::ShoutChoir;
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            juce::IIRFilter lo, pres, air;
-            lo.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 110.0, 0.7));
-            pres.setCoefficients (juce::IIRCoefficients::makePeakFilter (sr, 2600.0, 0.9, juce::Decibels::decibelsToGain (2.5f)));
-            air.setCoefficients (juce::IIRCoefficients::makeHighShelf (sr, 3800.0, 0.7, juce::Decibels::decibelsToGain (shout ? 4.0f : 8.0f)));
-            float* d = out.getWritePointer (ch);
-            for (int i = 0; i < n; ++i) d[i] = air.processSingleSampleRaw (pres.processSingleSampleRaw (lo.processSingleSampleRaw (d[i])));
-        }
-        double ei = 0, eo = 0;
-        for (int ch = 0; ch < 2; ++ch)
-            for (int i = a; i < b; ++i) { ei += juce::square ((double) part.getSample (ch, i - a)); eo += juce::square ((double) out.getSample (ch, i)); }
-        if (eo > 1.0e-9) out.applyGain ((float) std::min (8.0, 2.0 * std::sqrt (ei / eo))); // (about 6 dB louder)
-        // its peaks held under full scale gently (a soft knee), so it can be loud without clipping
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            float* d = out.getWritePointer (ch);
-            for (int i = 0; i < n; ++i) { const float x = d[i], ax = std::abs (x); if (ax > 0.6f) d[i] = std::copysign (0.6f + 0.37f * std::tanh ((ax - 0.6f) / 0.37f), x); }
-        }
-    }
+    if (isChoir (k)) finishChoir (out, part, a, b, sr, k == Kind::ShoutChoir);
     return out;
 }
 } // namespace lp::song::stack
