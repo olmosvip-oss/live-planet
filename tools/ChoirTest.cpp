@@ -2,6 +2,7 @@
 // to the choir while working on it; not shipped). ChoirTest <in.wav> <out.wav> <kind 0-5> [key 0-11]
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/song/Stack.h"
+#include "../Source/song/Vocal.h"
 
 int main (int argc, char** argv)
 {
@@ -15,6 +16,29 @@ int main (int argc, char** argv)
     lp::song::tune::Settings s;
     s.key = argc > 4 ? std::atoi (argv[4]) : 9;
     s.scale = 1;
+    if (juce::String (argv[3]) == "limit") // ChoirTest <in> <out> limit <gain dB> [ceiling dB]: the master limiter over a mix
+    {
+        lp::song::VocalChain c = lp::song::masterDefault();
+        c.limitGainDb = (float) juce::String (argv[4]).getDoubleValue();
+        if (argc > 5) c.limitCeilingDb = (float) juce::String (argv[5]).getDoubleValue();
+        const auto prm = lp::song::vocal::Params::of (c);
+        lp::song::vocal::Processor pr;
+        pr.prepare (rd->sampleRate);
+        juce::AudioBuffer<float> b (2, buf.getNumSamples());
+        for (int ch = 0; ch < 2; ++ch) b.copyFrom (ch, 0, buf, std::min (ch, buf.getNumChannels() - 1), 0, buf.getNumSamples());
+        float worst = 0.0f;
+        for (int pos = 0; pos < b.getNumSamples(); pos += 512)
+        {
+            const int n = std::min (512, b.getNumSamples() - pos);
+            pr.process (b.getWritePointer (0, pos), b.getWritePointer (1, pos), n, prm, 120.0);
+            worst = std::min (worst, pr.limitGrDb.load());
+        }
+        std::printf ("most gain reduction %.1f dB\n", worst);
+        juce::File (argv[2]).deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w { wav.createWriterFor (new juce::FileOutputStream (juce::File (argv[2])), rd->sampleRate, 2, 32, {}, 0) };
+        return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()) ? 0 : 3;
+    }
     if (juce::String (argv[3]) == "guides") // ChoirTest <vocal> <out> guides <key> <count>: the vocal sung N ways (its own timing and
     {                                        // vibrato each), for AI voices to sing from
         const int count = argc > 5 ? std::atoi (argv[5]) : 6;

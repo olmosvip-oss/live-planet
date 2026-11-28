@@ -18,6 +18,7 @@ const std::vector<Kind>& kinds()
         { "width",  "Width",       "A soft double out to the sides; the lows stay centred", 0 },
         { "delay",  "Delay",       "Echoes in time with the song, ping-pong", 0 },
         { "reverb", "Reverb",      "A room to a hall, after a short gap", 0 },
+        { "limit",  "Limiter",     "Louder, and never over the ceiling: it catches every peak before it clips (the last effect)", 0 },
         { "warmth", "Warmth",      "A softer top and gentle tape saturation", 1 },
         { "tape",   "Tape",        "Wobble, a worn band and a narrower picture: nostalgia", 1 },
         { "chorus", "Chorus",      "Two moving copies, one each side: width and shimmer", 1 },
@@ -37,6 +38,7 @@ static bool* chainFlag (lp::song::VocalChain& c, const String& id)
     if (id == "width") return &c.airOn;
     if (id == "delay") return &c.delayOn;
     if (id == "reverb") return &c.verbOn;
+    if (id == "limit") return &c.limitOn;
     return nullptr;
 }
 
@@ -86,7 +88,7 @@ void add (LivePlanetProcessor& proc, int track, const String& id)
         {
             // the first effect from the chain on this track: only the one you dropped (the rest stay off)
             c.on = true;
-            c.eqOn = c.compOn = c.satOn = c.deessOn = c.airOn = c.delayOn = c.verbOn = false;
+            c.eqOn = c.compOn = c.satOn = c.deessOn = c.airOn = c.delayOn = c.verbOn = c.limitOn = false;
             f = chainFlag (c, id);
         }
         *f = true;
@@ -106,7 +108,7 @@ void remove (LivePlanetProcessor& proc, int track, const String& id)
     if (auto* f = chainFlag (c, id))
     {
         *f = false;
-        if (! (c.eqOn || c.compOn || c.satOn || c.deessOn || c.airOn || c.delayOn || c.verbOn)) c.on = false;
+        if (! (c.eqOn || c.compOn || c.satOn || c.deessOn || c.airOn || c.delayOn || c.verbOn || c.limitOn)) c.on = false;
         applyChain (proc, track, c);
         return;
     }
@@ -140,7 +142,9 @@ void Browser::paint (Graphics& g)
     g.setFont (lp::ui::mono (9.0f, false, 0.14f));
     g.setColour (th->inkDim);
     g.drawText ("CHANNEL STRIP", Rectangle<float> (16.0f, 30.0f, r.getWidth() - 32.0f, 12.0f), Justification::centredLeft, false);
-    const auto firstOwn = itemRect (7);
+    int own = 0;
+    while (own < (int) kinds().size() && kinds()[(size_t) own].group == 0) ++own;
+    const auto firstOwn = itemRect (own);
     g.drawText ("COLOUR", Rectangle<float> (16.0f, firstOwn.getY() - 20.0f, r.getWidth() - 32.0f, 12.0f), Justification::centredLeft, false);
     for (int i = 0; i < (int) kinds().size(); ++i)
     {
@@ -217,6 +221,7 @@ StringArray Rack::knobNames (const String& id)
     if (id == "width") return { "WIDTH", "FOCUS" };
     if (id == "delay") return { "MIX", "FEEDBACK", "NOTE", "TONE" };
     if (id == "reverb") return { "MIX", "SIZE", "PRE-DELAY", "TONE" };
+    if (id == "limit") return { "GAIN", "CEILING", "RELEASE" };
     return { "AMOUNT" };
 }
 
@@ -232,6 +237,7 @@ float Rack::value (const String& id, int k) const
     if (id == "width") return k == 0 ? c.width : n (c.focusHz, 80.0f, 600.0f);
     if (id == "delay") return k == 0 ? c.delayMix : k == 1 ? n (c.delayFeedback, 0.0f, 0.9f) : k == 2 ? (float) c.delayNote / 2.0f : n (c.delayTone, -1.0f, 1.0f);
     if (id == "reverb") return k == 0 ? c.verbMix : k == 1 ? c.verbSize : k == 2 ? n (c.verbPredelayMs, 0.0f, 120.0f) : n (c.verbTone, -1.0f, 1.0f);
+    if (id == "limit") return k == 0 ? n (c.limitGainDb, 0.0f, 18.0f) : k == 1 ? n (c.limitCeilingDb, -6.0f, 0.0f) : n (std::log (c.limitReleaseMs), std::log (10.0f), std::log (800.0f));
     auto& m = mixOf (proc, track);
     if (id == "filter") return m.tone.load() * 0.5f + 0.5f;
     if (auto* v = mixValue (m, id)) return v->load();
@@ -254,6 +260,7 @@ void Rack::setValue (const String& id, int k, float v)
     else if (id == "width") { if (k == 0) c.width = v; else c.focusHz = d (80.0f, 600.0f); }
     else if (id == "delay") { if (k == 0) c.delayMix = v; else if (k == 1) c.delayFeedback = d (0.0f, 0.9f); else if (k == 2) c.delayNote = roundToInt (v * 2.0f); else c.delayTone = d (-1.0f, 1.0f); }
     else if (id == "reverb") { if (k == 0) c.verbMix = v; else if (k == 1) c.verbSize = v; else if (k == 2) c.verbPredelayMs = d (0.0f, 120.0f); else c.verbTone = d (-1.0f, 1.0f); }
+    else if (id == "limit") { if (k == 0) c.limitGainDb = d (0.0f, 18.0f); else if (k == 1) c.limitCeilingDb = d (-6.0f, 0.0f); else c.limitReleaseMs = std::exp (d (std::log (10.0f), std::log (800.0f))); }
     liveChain (proc, track, c); // (heard right away; kept with the song when you let go)
     editing = c;
     pendingChain = true;
@@ -267,6 +274,11 @@ String Rack::valueText (const String& id, int k) const
     if (id == "width" && k == 1) return String (roundToInt ((pendingChain ? editing : chainOf (proc, track)).focusHz)) + " Hz";
     if (id == "delay" && k == 2) { const int nt = (pendingChain ? editing : chainOf (proc, track)).delayNote; return nt == 0 ? "1/4" : nt == 1 ? "1/8 dot" : "1/8"; }
     if (id == "reverb" && k == 2) return String (roundToInt ((pendingChain ? editing : chainOf (proc, track)).verbPredelayMs)) + " ms";
+    if (id == "limit")
+    {
+        const auto c = pendingChain ? editing : chainOf (proc, track);
+        return k == 0 ? "+" + String (c.limitGainDb, 1) + " dB" : k == 1 ? String (c.limitCeilingDb, 1) + " dB" : String (roundToInt (c.limitReleaseMs)) + " ms";
+    }
     if ((id == "sat" && k == 1) || ((id == "delay" || id == "reverb") && k == 3) || id == "filter")
         return v < 0.47f ? "dark " + String (roundToInt ((0.5f - v) * 200.0f)) : v > 0.53f ? "bright " + String (roundToInt ((v - 0.5f) * 200.0f)) : String ("neutral");
     return String (roundToInt (v * 100.0f)) + "%";

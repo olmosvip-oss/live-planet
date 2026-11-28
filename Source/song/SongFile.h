@@ -109,6 +109,7 @@ inline juce::var partToVar (const Part& p)
                                                           c.compSpeed, c.satTone, c.satMix, c.deessHz, c.focusHz, c.delayFeedback,
                                                           c.delayTone, c.delayDuck, c.delayPingPong, c.verbPredelayMs, c.verbTone, c.verbDuck,
                                                           c.mudHz, c.presenceHz, c.airHz });
+        vc->setProperty ("limit", juce::Array<juce::var> { c.limitOn, c.limitGainDb, c.limitCeilingDb, c.limitReleaseMs });
         vc->setProperty ("analysis", c.analysis);
         o->setProperty ("vocal", vc);
     }
@@ -214,6 +215,10 @@ inline Part partFromVar (const juce::var& v)
         if (auto* a = vc["vals"].getArray(); a != nullptr && a->size() >= 27)
         {
             c.mudHz = (*a)[24]; c.presenceHz = (*a)[25]; c.airHz = (*a)[26];
+        }
+        if (auto* l = vc["limit"].getArray(); l != nullptr && l->size() >= 4)
+        {
+            c.limitOn = (*l)[0]; c.limitGainDb = (*l)[1]; c.limitCeilingDb = (*l)[2]; c.limitReleaseMs = (*l)[3];
         }
         c.analysis = vc["analysis"].toString();
     }

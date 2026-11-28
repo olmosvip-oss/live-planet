@@ -875,6 +875,7 @@ juce::var LivePlanetProcessor::chainToVar (const lp::song::VocalChain& c)
                                                       c.compSpeed, c.satTone, c.satMix, c.deessHz, c.focusHz, c.delayFeedback,
                                                       c.delayTone, c.delayDuck, c.delayPingPong, c.verbPredelayMs, c.verbTone, c.verbDuck,
                                                       c.mudHz, c.presenceHz, c.airHz });
+    vc->setProperty ("limit", juce::Array<juce::var> { c.limitOn, c.limitGainDb, c.limitCeilingDb, c.limitReleaseMs });
     return juce::var (vc);
 }
 
@@ -895,6 +896,10 @@ lp::song::VocalChain LivePlanetProcessor::chainFromVar (const juce::var& vc)
         c.delayFeedback = (*a)[17]; c.delayTone = (*a)[18]; c.delayDuck = (*a)[19]; c.delayPingPong = (*a)[20];
         c.verbPredelayMs = (*a)[21]; c.verbTone = (*a)[22]; c.verbDuck = (*a)[23];
         c.mudHz = (*a)[24]; c.presenceHz = (*a)[25]; c.airHz = (*a)[26];
+    }
+    if (auto* l = vc["limit"].getArray(); l != nullptr && l->size() >= 4)
+    {
+        c.limitOn = (*l)[0]; c.limitGainDb = (*l)[1]; c.limitCeilingDb = (*l)[2]; c.limitReleaseMs = (*l)[3];
     }
     return c;
 }
@@ -1061,7 +1066,7 @@ void LivePlanetProcessor::timerCallback()
                 masterMix.gainDb = had ? (float) restore["masterGain"] : 0.0f;
                 masterMix.pan = had ? (float) restore["masterPan"] : 0.0f;
                 masterMix.fxBypass = had && (bool) restore["masterBypass"];
-                setMasterChain (had ? chainFromVar (juce::JSON::parse (restore["masterChain"].toString())) : lp::song::VocalChain {});
+                setMasterChain (had ? chainFromVar (juce::JSON::parse (restore["masterChain"].toString())) : lp::song::masterDefault()); // (a new song: the limiter on the master)
             }
             if (newSong && anySamples && ! restore.isValid()) // (a reopened project keeps its knobs)
                 for (auto id : { "warmth", "echo", "space", "shimmer", "nostalgia", "atmos" })

@@ -256,8 +256,20 @@ struct VocalChain
     float delayFeedback = 0.35f, delayTone = 0.0f, delayDuck = 0.5f; bool delayPingPong = true; // repeats, -1 dark..+1 bright, ducking
     float verbPredelayMs = 20.0f, verbTone = 0.0f, verbDuck = 0.3f; // reverb: gap before it, -1 dark..+1 bright, ducking
     float mudHz = 300.0f, presenceHz = 3000.0f, airHz = 10000.0f; // EQ: where its three bands sit (drag the points)
+    bool limitOn = false;                  // limiter, last: holds every peak (true peaks too) under the ceiling
+    float limitGainDb = 0.0f, limitCeilingDb = -1.0f, limitReleaseMs = 120.0f; // 0..18 dB louder; -6..0 dB; 10..800 ms
     juce::String analysis;                 // what Analyze found, in plain words (one finding per line)
 };
+
+// the master channel of a new song: only the limiter, holding the song under -1 dB (no clipping, nothing else changed)
+inline VocalChain masterDefault()
+{
+    VocalChain c;
+    c.on = true;
+    c.eqOn = c.compOn = c.satOn = c.deessOn = c.airOn = c.delayOn = c.verbOn = false;
+    c.limitOn = true;
+    return c;
+}
 
 // One transition sound placed in the song (a riser, an impact...)
 struct FxHit
