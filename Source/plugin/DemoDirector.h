@@ -9,7 +9,7 @@
 // saves what the window shows, about 30 times a second, with any window that pops up over it.
 //
 //   LP_DEMO_SCRIPT=<file>   one step a line, coordinates in the editor's own 1120 x 760 space:
-//       wait <ms> | move <x> <y> [<ms>] | click | fakeclick | drag <x> <y> [<ms>] | paste <text> | type <text> | key return|tab|escape | mark <name> | end
+//       wait <ms> | move <x> <y> [<ms>] | click | fakeclick | drag <x> <y> [<ms>] | paste <text> | type <text> | key return|tab|escape | mark <name> | snap <name> (a sharp PNG still, LP_SNAP_WIDTH px, default 5272) | end
 //   LP_CAPTURE_DIR=<folder> where the frames go (<n>.jpg) and capture.json (frame times, cursor, clicks, marks)
 //   LP_CAPTURE_WIDTH=<px>   the frames' width (default 2240)
 namespace lp::demo
@@ -287,6 +287,7 @@ private:
                            : w[i] == "cmd" ? juce::ModifierKeys::commandModifier : 0;
             return true;
         }
+        if (cmd == "snap") { snap (w[1]); stepUntil = now() + 50; return false; }
         if (cmd == "end") { finish(); return false; }
         return true;
     }
@@ -294,8 +295,35 @@ private:
     // the window as it is now (plus any pop-up over it), at outW pixels wide
     void capture()
     {
-        const float sc = (float) outW / (float) view.getWidth();
-        juce::Image img (juce::Image::RGB, outW, juce::roundToInt (view.getHeight() * sc), true);
+        const auto img = render (outW);
+        const auto file = outDir.getChildFile (juce::String (frameNo++) + ".jpg");
+        frames.add ((int) now());
+        pool.addJob ([img, file]
+        {
+            juce::JPEGImageFormat jpg;
+            jpg.setQuality (0.9f);
+            juce::FileOutputStream out (file);
+            if (out.openedOk()) jpg.writeImageToStream (img, out);
+        });
+    }
+
+    // a still for a video or the website: the window drawn sharp at `width` pixels (drawn, not scaled up), as a PNG
+    void snap (const juce::String& name)
+    {
+        int width = 5272;
+        if (auto* w = std::getenv ("LP_SNAP_WIDTH")) width = juce::jlimit (640, 12000, juce::String (w).getIntValue());
+        const auto img = render (width);
+        const auto file = outDir.getChildFile ("snap-" + name.retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789-_") + ".png");
+        file.deleteFile();
+        juce::PNGImageFormat png;
+        juce::FileOutputStream out (file);
+        if (out.openedOk()) png.writeImageToStream (img, out);
+    }
+
+    juce::Image render (int width)
+    {
+        const float sc = (float) width / (float) view.getWidth();
+        juce::Image img (juce::Image::RGB, width, juce::roundToInt (view.getHeight() * sc), true);
         {
             juce::Graphics g (img);
             g.addTransform (juce::AffineTransform::scale (sc));
@@ -313,15 +341,7 @@ private:
                 c->paintEntireComponent (g, true);
             }
         }
-        const auto file = outDir.getChildFile (juce::String (frameNo++) + ".jpg");
-        frames.add ((int) now());
-        pool.addJob ([img, file]
-        {
-            juce::JPEGImageFormat jpg;
-            jpg.setQuality (0.9f);
-            juce::FileOutputStream out (file);
-            if (out.openedOk()) jpg.writeImageToStream (img, out);
-        });
+        return img;
     }
 
     void finish()
