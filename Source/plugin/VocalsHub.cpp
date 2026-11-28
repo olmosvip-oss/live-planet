@@ -125,7 +125,7 @@ void VocalsHub::makeStack (int track, int kind)
     const auto st = proc.songJob.getStatus();
     if (busy->load() || track < 0 || track >= (int) st.tracks.size()) return;
     const auto& t = st.tracks[(size_t) track];
-    const auto k = (lp::song::stack::Kind) jlimit (0, 3, kind);
+    const auto k = (lp::song::stack::Kind) jlimit (0, 5, kind);
     lp::song::tune::Settings s;
     s.key = st.song.minor ? st.song.key : (st.song.key + 9) % 12; // (a major song: its relative minor, the same notes)
     s.scale = 1;
@@ -257,7 +257,10 @@ void VocalsHub::rebuild()
             m.addItem (1, "Double it (sung again, left and right)");
             m.addItem (2, "Harmony a third above (follows the melody, in key)");
             m.addItem (3, "Harmony a fifth below (in key)");
-            m.addItem (4, "Choir (six voices: doubles and both harmonies)");
+            m.addSectionHeader ("CHOIR (YOUR NOTES AND WORDS, LOW, MIDDLE AND HIGH)");
+            m.addItem (4, "Gospel choir (men, women, the octaves between)");
+            m.addItem (5, "Kids' choir (small bright voices, mostly up high)");
+            m.addItem (6, "Shout choir (all men, shouting)");
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (b), [this, i] (int r) { if (r > 0) makeStack (i, r - 1); });
         };
         setup (r->studio, "Open it in the Studio: its sample, its sound and effects", false);

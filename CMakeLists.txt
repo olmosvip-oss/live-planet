@@ -144,6 +144,13 @@ target_compile_definitions(Watermark PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(Watermark PRIVATE juce::juce_audio_formats juce::juce_audio_basics juce::juce_cryptography
     PUBLIC juce::juce_recommended_config_flags)
 
+# makes a choir (or a double, a harmony) from a vocal wav, to listen to while working on it (not shipped)
+juce_add_console_app(ChoirTest PRODUCT_NAME "ChoirTest")
+target_sources(ChoirTest PRIVATE tools/ChoirTest.cpp)
+target_compile_definitions(ChoirTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(ChoirTest PRIVATE juce::juce_audio_formats juce::juce_audio_basics
+    PUBLIC juce::juce_recommended_config_flags)
+
 juce_add_console_app(RenderDemo PRODUCT_NAME "RenderDemo")
 target_sources(RenderDemo PRIVATE tools/RenderDemo.cpp ${LP_ENGINE_SOURCES})
 target_compile_definitions(RenderDemo PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
