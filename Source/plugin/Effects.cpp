@@ -375,9 +375,9 @@ void Rack::paint (Graphics& g)
         const float vis = (float) getWidth() - stripBox().getRight() - 10.0f, total = vis + over;
         const float bx = stripBox().getRight() + 10.0f, by = std::min ((float) getHeight(), 150.0f) + 6.0f;
         g.setColour (Colours::white.withAlpha (0.06f));
-        g.fillRoundedRectangle (bx, by, vis, 4.0f, 2.0f);
-        g.setColour (th->grassLight.withAlpha (0.7f));
-        g.fillRoundedRectangle (bx + vis * (scrollX / total), by, vis * (vis / total), 4.0f, 2.0f);
+        g.fillRoundedRectangle (bx, by, vis, 6.0f, 3.0f);
+        g.setColour (th->grassLight.withAlpha (barDrag ? 0.95f : 0.7f));
+        g.fillRoundedRectangle (bx + vis * (scrollX / total), by, vis * (vis / total), 6.0f, 3.0f);
     }
     for (auto& d : devs)
     {
@@ -443,15 +443,42 @@ void Rack::paint (Graphics& g)
         g.fillPath (dashed);
         g.setFont (font (13.0f));
         g.setColour (th->inkDim);
-        g.drawText (dropping ? "Drop it here" : (isMaster (track) ? String ("No effects on the master yet. Drag EQ, Compressor, Saturator, Width, Delay or Reverb in from the browser (Effects, top left), or double-click one there.") : String ("No effects on this track yet. Drag one in from the browser (Effects, top left), or double-click one there.")),
+        g.drawText (dropping ? "Drop it here" : (isMaster (track) ? String ("No effects on the master yet. Drag EQ, Compressor, Saturator, Width, Delay, Reverb or the Limiter in from the browser (Effects, top left), or double-click one there.") : String ("No effects on this track yet. Drag one in from the browser (Effects, top left), or double-click one there.")),
                     area.reduced (20.0f), Justification::centred, true);
     }
+}
+
+// the scroll bar under the devices (when there are more than fit): where it is, and whether `p` is on it
+bool Rack::barHit (Point<float> p, float& bx, float& vis, float& total) const
+{
+    const float over = contentRight() + 10.0f - (float) getWidth();
+    if (over <= 1.0f) return false;
+    vis = (float) getWidth() - stripBox().getRight() - 10.0f;
+    total = vis + over;
+    bx = stripBox().getRight() + 10.0f;
+    const float by = std::min ((float) getHeight(), 150.0f) + 6.0f;
+    return p.x >= bx - 4.0f && p.x <= bx + vis + 4.0f && p.y >= by - 8.0f && p.y <= by + 14.0f;
 }
 
 void Rack::mouseDown (const MouseEvent& e)
 {
     dragKnob = -1;
     draggingFile = false;
+    barDrag = false;
+    {
+        // grab the scroll bar (clicked beside its thumb: the thumb jumps there first)
+        float bx, vis, total;
+        if (barHit (e.position, bx, vis, total))
+        {
+            const float thumbX = bx + vis * (scrollX / total), thumbW = vis * (vis / total);
+            if (e.position.x < thumbX || e.position.x > thumbX + thumbW)
+                scrollX = jlimit (0.0f, total - vis, (e.position.x - bx - thumbW * 0.5f) * total / vis);
+            barDrag = true;
+            barStart = scrollX;
+            repaint();
+            return;
+        }
+    }
     if (track >= 0)
     {
         auto& m = mixOf (proc, track);
@@ -487,6 +514,19 @@ void Rack::mouseDown (const MouseEvent& e)
 
 void Rack::mouseDrag (const MouseEvent& e)
 {
+    if (barDrag)
+    {
+        float bx, vis, total;
+        if (barHit (e.mouseDownPosition, bx, vis, total) || vis > 0.0f)
+        {
+            const float over = contentRight() + 10.0f - (float) getWidth();
+            vis = (float) getWidth() - stripBox().getRight() - 10.0f;
+            total = vis + std::max (0.0f, over);
+            scrollX = jlimit (0.0f, std::max (0.0f, over), barStart + (float) e.getDistanceFromDragStartX() * total / std::max (1.0f, vis));
+            repaint();
+        }
+        return;
+    }
     if (track >= 0 && ! draggingFile && dragRect().contains (e.mouseDownPosition) && e.getDistanceFromDragStart() > 5)
     {
         // the track (as you hear it) dragged out, into your DAW or a folder
@@ -512,6 +552,7 @@ void Rack::mouseDrag (const MouseEvent& e)
 
 void Rack::mouseUp (const MouseEvent&)
 {
+    if (barDrag) { barDrag = false; repaint(); }
     if (pendingChain && track >= 0) keepChain (proc, track, editing);
     pendingChain = false;
     dragKnob = -1;

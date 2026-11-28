@@ -287,6 +287,19 @@ private:
                            : w[i] == "cmd" ? juce::ModifierKeys::commandModifier : 0;
             return true;
         }
+        if (cmd == "wheel") // wheel <dx> <dy>: a trackpad / mouse-wheel scroll on what's under the cursor
+        {
+            juce::Point<float> local;
+            auto* c = targetAt (local);
+            if (std::getenv ("LP_DEMO_DEBUG") != nullptr)
+                std::fprintf (stderr, "demo: wheel on %s\n", typeid (*c).name());
+            juce::MouseWheelDetails wd { w[1].getFloatValue(), w[2].getFloatValue(), false, true, false };
+            auto src = juce::Desktop::getInstance().getMainMouseSource();
+            const auto t = juce::Time::getCurrentTime();
+            c->mouseWheelMove (juce::MouseEvent (src, local, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, local, t, 0, false), wd);
+            stepUntil = now() + 30;
+            return false;
+        }
         if (cmd == "snap") { snap (w[1]); stepUntil = now() + 50; return false; }
         if (cmd == "end") { finish(); return false; }
         return true;

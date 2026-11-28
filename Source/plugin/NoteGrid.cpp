@@ -51,6 +51,26 @@ NoteGrid::NoteGrid (LivePlanetProcessor& p, const lp::ui::Theme*& theme) : proc 
     setup (clearBtn, "erase the notes in the bars you picked (or the ones you see)");
     setup (undoBtn, "undo your last change (Cmd + Z)");
     setup (bigBtn, "make the note editor bigger");
+    // the less used tools in one menu (fewer buttons): copy the bars, clear, undo, a bigger editor
+    setup (moreBtn, "copy the bars you picked, clear them, undo, or make the editor bigger");
+    for (auto* b : { &fillSection, &fillAll, &clearBtn, &undoBtn, &bigBtn }) b->setVisible (false);
+    moreBtn.onClick = [this]
+    {
+        PopupMenu m;
+        m.addItem (1, "Copy to the rest of the section");
+        m.addItem (2, "Copy to " + fillAll.getButtonText());
+        m.addItem (3, "Clear these bars");
+        m.addSeparator();
+        m.addItem (4, "Undo (Cmd + Z)");
+        m.addItem (5, bigBtn.getToggleState() || bigBtn.getButtonText() == "smaller" ? "Smaller editor" : "Bigger editor");
+        SafePointer<Component> self (this);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreBtn), [this, self] (int r)
+        {
+            if (self == nullptr) return;
+            if (r == 1) fillSection.triggerClick(); else if (r == 2) fillAll.triggerClick(); else if (r == 3) clearBtn.triggerClick();
+            else if (r == 4) undoBtn.triggerClick(); else if (r == 5) bigBtn.triggerClick();
+        });
+    };
     zoomOut.onClick = [this] { zoomAround (1.6, gridArea().getCentreX()); };
     zoomIn.onClick = [this] { zoomAround (1.0 / 1.6, gridArea().getCentreX()); };
     fitBtn.onClick = [this] { setView (0.0, totalBeats()); };
@@ -621,11 +641,7 @@ void NoteGrid::resized()
     fitBtn.setBounds (top.removeFromLeft (96)); top.removeFromLeft (4);
     resBtn.setBounds (top.removeFromLeft (52)); top.removeFromLeft (4);
     keyBtn.setBounds (top.removeFromLeft (84));
-    bigBtn.setBounds (top.removeFromRight (70)); top.removeFromRight (6);
-    undoBtn.setBounds (top.removeFromRight (56)); top.removeFromRight (6);
-    clearBtn.setBounds (top.removeFromRight (56)); top.removeFromRight (6);
-    fillAll.setBounds (top.removeFromRight (130)); top.removeFromRight (6);
-    fillSection.setBounds (top.removeFromRight (124));
+    moreBtn.setBounds (top.removeFromRight (64));
     setPitchView (lowPitch);
 }
 

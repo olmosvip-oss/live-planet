@@ -1492,7 +1492,7 @@ void SongView::refresh()
     // your new shape is made by itself a moment after you stop changing it (not while you're still dragging)
     if (dirty && ! waiting && drag == Drag::None && Time::getMillisecondCounter() - lastShapeEdit > 1100)
         rebuildBtn.onClick();
-    const bool edit = st.haveSong;
+    const bool edit = st.haveSong && ! ruler; // (the Studio: these are on a section's right-click menu, fewer buttons)
     for (auto* b : { &addBtn, &dupBtn, &removeBtn }) if (b->isVisible() != edit) b->setVisible (edit);
     if (layerBtn.isVisible()) layerBtn.setVisible (false); // (the Studio shows its own "AI layer" button, by the title)
     layerBtn.setEnabled ((selected >= 0 || ! picked.empty()) && ! dirty && ! waiting);
@@ -1591,7 +1591,7 @@ void SongView::showAddMenu()
     PopupMenu m;
     m.addSectionHeader (selected >= 0 ? "add after " + shownName (selected) : String ("add at the end"));
     for (size_t i = 0; i < kinds.size(); ++i) m.addItem ((int) i + 1, String (kinds[i].first));
-    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&addBtn), [this, kinds, st] (int r)
+    m.showMenuAsync (addBtn.isShowing() ? PopupMenu::Options().withTargetComponent (&addBtn) : PopupMenu::Options(), [this, kinds, st] (int r)
     {
         if (r <= 0) return;
         const auto& [name, src] = kinds[(size_t) r - 1];
@@ -1631,8 +1631,15 @@ void SongView::mouseDown (const MouseEvent& e)
             m.addItem (2, "Breakdown (drums and bass drop out, the rest muffled)");
             m.addItem (3, "Build into the next section (snare roll, rising filter, a beat of silence)");
             if (dirty) m.addSectionHeader ("your new shape is rebuilt first");
+            m.addSeparator();
+            m.addItem (10, "Add a section after it...");
+            m.addItem (11, "Duplicate it (play it twice)");
+            m.addItem (12, "Remove it", draft.size() > 1);
             m.showMenuAsync (PopupMenu::Options(), [this, i] (int r)
             {
+                if (r == 10) { showAddMenu(); return; }
+                if (r == 11) { dupBtn.onClick(); return; }
+                if (r == 12) { removeBtn.onClick(); return; }
                 if (r < 1 || r > 3) return;
                 // a shape you changed but haven't rebuilt: rebuild it first, then change the section (in that order)
                 if (dirty)
@@ -2555,7 +2562,7 @@ void LivePlanetEditor::setPage (int p)
     studioKey.setVisible (studio);
     studioMode.setVisible (studio);
     masterBox.setVisible (studio);
-    masterAB.setVisible (studio);
+    masterAB.setVisible (studio && proc.masterPreset.load() >= 0);
     masterInfo.setVisible (studio);
     masterMeter.setVisible (studio);
     grainView.setVisible (p == Sound);
@@ -2727,6 +2734,8 @@ void LivePlanetEditor::timerCallback()
         }
         if (masterInfo.getText() != info) masterInfo.setText (info, dontSendNotification);
         pillMix.setLabel (proc.masterPreset.load() >= 0 && proc.masterAfter.load() ? "drag master" : "drag mix");
+        // before / after only means something with a master on (fewer buttons otherwise)
+        if (const bool ab = page == Studio && proc.masterPreset.load() >= 0; masterAB.isVisible() != ab) masterAB.setVisible (ab);
         const float pkL = proc.outPeakL.exchange (0.0f), pkR = proc.outPeakR.exchange (0.0f);
         masterMeter.l.update (pkL);
         masterMeter.r.update (pkR);

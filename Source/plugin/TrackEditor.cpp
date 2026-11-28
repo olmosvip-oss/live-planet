@@ -157,12 +157,29 @@ TrackEditor::TrackEditor (LivePlanetProcessor& p, const lp::ui::Theme*& theme)
     notThis.setTooltip ("Not this: swaps it now, and it won't be picked again");
     love.onClick = [this] { proc.songJob.rateTrack (track, 1); };
     notThis.onClick = [this] { proc.songJob.rateTrack (track, -1); };
-    for (auto* b : { &prev, &next, &swap, &rev, &pitchDown, &pitchUp, &mute, &solo, &printFx, &bypassFx, &love, &notThis })
+    for (auto* b : { &prev, &next, &swap, &rev, &pitchDown, &pitchUp, &mute, &solo, &printFx, &bypassFx, &love, &notThis, &moreTrack })
     {
         b->setWantsKeyboardFocus (false);
         b->setMouseClickGrabsKeyboardFocus (false);
         addAndMakeVisible (*b);
     }
+    // Love it, Not this and Reverse: in one menu
+    for (auto* b : { &love, &notThis, &rev }) b->setVisible (false);
+    moreTrack.setTooltip ("Love it, Not this (swap it, never again) or Reverse");
+    moreTrack.onClick = [this]
+    {
+        PopupMenu m;
+        m.addItem (1, "Love it (more like this in every later song)");
+        m.addItem (2, "Not this (swap it now, never picked again)");
+        m.addSeparator();
+        m.addItem (3, "Reverse it");
+        SafePointer<TrackEditor> self (this);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreTrack), [this, self] (int r)
+        {
+            if (self == nullptr) return;
+            if (r == 1) love.onClick(); else if (r == 2) notThis.onClick(); else if (r == 3) rev.onClick();
+        });
+    };
 }
 
 TrackEditor::Dial& TrackEditor::addGrainDial (const char* name, double lo, double hi, float* local, int size)
@@ -435,13 +452,11 @@ void TrackEditor::resized()
     solo.setBounds (top.removeFromRight (40).withSizeKeepingCentre (40, 40)); top.removeFromRight (6);
     mute.setBounds (top.removeFromRight (40).withSizeKeepingCentre (40, 40)); top.removeFromRight (16);
     swap.setBounds (top.removeFromRight (140).withSizeKeepingCentre (140, 40)); top.removeFromRight (8);
-    rev.setBounds (top.removeFromRight (100).withSizeKeepingCentre (100, 40)); top.removeFromRight (8);
+    moreTrack.setBounds (top.removeFromRight (76).withSizeKeepingCentre (76, 40)); top.removeFromRight (8);
     pitchUp.setBounds (top.removeFromRight (40).withSizeKeepingCentre (40, 40));
     top.removeFromRight (70);
     pitchDown.setBounds (top.removeFromRight (40).withSizeKeepingCentre (40, 40));
     top.removeFromRight (16);
-    notThis.setBounds (top.removeFromRight (84).withSizeKeepingCentre (84, 40)); top.removeFromRight (6);
-    love.setBounds (top.removeFromRight (84).withSizeKeepingCentre (84, 40));
 
 
     // the drum / note editor: in the screen, or (bigger) down to just above the track's effect knobs

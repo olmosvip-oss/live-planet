@@ -875,6 +875,8 @@ private:
     // the devices scroll sideways (trackpad, mouse wheel) when there are more than fit
     float scrollX = 0.0f;
     float contentRight() const;
+    bool barDrag = false; float barStart = 0.0f; // (the scroll bar under the devices, dragged)
+    bool barHit (juce::Point<float>, float& bx, float& vis, float& total) const;
 public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 };
@@ -983,7 +985,7 @@ private:
     void takeHits();
     juce::TextButton playBtn { "play" }, zoomOut { "-" }, zoomIn { "+" }, fitBtn { "whole song" }, resBtn { "1/16" },
                      fillSection { "copy to section" }, fillAll { "every chorus" }, clearBtn { "clear" }, undoBtn { "undo" },
-                     bigBtn { "bigger" }, feelBtn { "feel 100%" };
+                     bigBtn { "bigger" }, feelBtn { "feel 100%" }, moreBtn { "edit" }; // (moreBtn: copy, clear, undo, bigger)
     lp::song::Groove groove; // the song's drum feel (heard in the live loop too)
     void updateFeelText();
 };
@@ -1061,7 +1063,7 @@ private:
     std::vector<std::vector<lp::song::Note>> undo;
     juce::TextButton playBtn { "play" }, zoomOut { "-" }, zoomIn { "+" }, fitBtn { "whole song" }, resBtn { "1/16" },
                      keyBtn { "in key" }, fillSection { "copy to section" }, fillAll { "every chorus" }, clearBtn { "clear" },
-                     undoBtn { "undo" }, bigBtn { "bigger" };
+                     undoBtn { "undo" }, bigBtn { "bigger" }, moreBtn { "edit" }; // (moreBtn: copy, clear, undo, bigger)
 };
 
 // VOICE (experimental): lyrics and a style, sung over a part of your song by the local voice helper,
@@ -1508,6 +1510,7 @@ private:
     bool fxPrinted = false;
     FilePill dragTrack;
     juce::TextButton love { "Love it" }, notThis { "Not this" }; // your taste: remembered for every later song
+    juce::TextButton moreTrack { "more" }; // Love it, Not this and Reverse, in one menu (fewer buttons)
     DrumGrid drumGrid;
     NoteGrid noteGrid;
     bool notesTrack = false;

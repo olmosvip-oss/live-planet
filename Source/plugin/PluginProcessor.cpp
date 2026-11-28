@@ -1066,7 +1066,16 @@ void LivePlanetProcessor::timerCallback()
                 masterMix.gainDb = had ? (float) restore["masterGain"] : 0.0f;
                 masterMix.pan = had ? (float) restore["masterPan"] : 0.0f;
                 masterMix.fxBypass = had && (bool) restore["masterBypass"];
-                setMasterChain (had ? chainFromVar (juce::JSON::parse (restore["masterChain"].toString())) : lp::song::masterDefault()); // (a new song: the limiter on the master)
+                {
+                    auto mc = had ? chainFromVar (juce::JSON::parse (restore["masterChain"].toString())) : lp::song::masterDefault();
+                    // a song saved before the limiter: it gets one on its master, once (then it's saved with it, on or off)
+                    if (had && ! juce::JSON::parse (restore["masterChain"].toString()).hasProperty ("limit"))
+                    {
+                        if (! mc.on) { mc = lp::song::masterDefault(); }
+                        else mc.limitOn = true;
+                    }
+                    setMasterChain (mc);
+                }
             }
             if (newSong && anySamples && ! restore.isValid()) // (a reopened project keeps its knobs)
                 for (auto id : { "warmth", "echo", "space", "shimmer", "nostalgia", "atmos" })
