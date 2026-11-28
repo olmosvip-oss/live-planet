@@ -36,104 +36,165 @@ struct Voice
     float drive = 0.0f;       // > 0: pushed, like shouting (a little grit, more bite)
 };
 
-// one voice of the stack, at the same length as the vocal
+// one voice of the stack, at the same length as the vocal. For a choir singer (wanderMs > 0) it's sung the
+// singer's own way: the line's notes and words, but not its performance. Each note comes in a little early or
+// late, starts with its own scoop, sits a few cents sharp or flat, has the singer's own vibrato (the original's
+// wobble is mostly taken out) and its own accent; and the voice has its own tone (chest, nose, dark or bright)
+// and breath. Moving a note's timing bends its pitch, so that bend is taken out up front.
 inline juce::AudioBuffer<float> sing (const juce::AudioBuffer<float>& in, double sr, const tune::Settings& s, const Voice& v)
 {
     const int n = in.getNumSamples();
     const int hop = std::max (64, (int) (0.005 * sr));
+    const double frameSec = (double) hop / sr;
     std::vector<float> mono ((size_t) n);
     for (int i = 0; i < n; ++i) mono[(size_t) i] = 0.5f * (in.getSample (0, i) + in.getSample (std::min (1, in.getNumChannels() - 1), i));
-    std::vector<float> shift;
+    const bool singer = v.wanderMs > 0.0f;
+    juce::Random rng ((juce::int64) (v.cents * 1000.0f + v.steps * 77 + v.delayMs * 13 + v.semis * 31 + v.formant * 991 + v.pan * 557));
+    std::vector<double> pitch, tgt;
+    if (v.steps != 0 || singer) { pitch = tune::track (mono, sr, hop); tgt = tune::targets (pitch, s); }
+    const int F = std::max (1, (int) pitch.size());
+
+    // a harmony: the note `steps` notes of the scale away from each
+    std::vector<float> shift ((size_t) F, 0.0f);
     if (v.steps != 0)
     {
-        // where the line is, note by note, and the scale note `steps` away from each
-        const auto pitch = tune::track (mono, sr, hop);
-        const auto tgt = tune::targets (pitch, s);
-        shift.assign (pitch.size(), 0.0f);
         float c = 0.0f;
-        for (size_t f = 0; f < pitch.size(); ++f)
+        for (int f = 0; f < (int) pitch.size(); ++f)
         {
-            if (tgt[f] > 0.0)
+            if (tgt[(size_t) f] > 0.0)
             {
-                const float want = (float) (stepInScale ((int) std::round (tgt[f]), v.steps, s) - std::round (tgt[f]));
-                c = (f == 0 || tgt[f - 1] <= 0.0) ? want : c + (want - c) * 0.35f; // (a quick glide between harmony notes)
+                const float want = (float) (stepInScale ((int) std::round (tgt[(size_t) f]), v.steps, s) - std::round (tgt[(size_t) f]));
+                c = (f == 0 || tgt[(size_t) f - 1] <= 0.0) ? want : c + (want - c) * 0.35f; // (a quick glide between harmony notes)
             }
-            shift[f] = c; // (between notes it keeps the last one: a consonant keeps its vowel's shift)
+            shift[(size_t) f] = c; // (between notes it keeps the last one: a consonant keeps its vowel's shift)
         }
     }
+
+    // the singer's own performance: semitones on top of the line, how late (ms), how loud (gain), frame by frame
+    std::vector<float> own ((size_t) F, 0.0f), late ((size_t) F, v.delayMs), level ((size_t) F, 1.0f);
+    if (singer && ! pitch.empty())
+    {
+        const float loose = v.wobble;                                         // (kids loose, shouters steady)
+        const float vibRate = 4.4f + rng.nextFloat() * 2.2f;                  // its own vibrato
+        const float vibDepth = (14.0f + rng.nextFloat() * 30.0f) * loose;     // (cents)
+        const float vibWait = 0.12f + rng.nextFloat() * 0.25f;                // (how long before it starts)
+        const float keep = 0.15f + rng.nextFloat() * 0.25f;                   // (how much of the original's wobble stays)
+        const float scoopy = (8.0f + rng.nextFloat() * 45.0f) * loose;        // (how much it slides into notes)
+        float noteLate = v.delayMs, noteScoop = 0.0f, noteSharp = 0.0f, noteGain = 1.0f, vibPh = 0.0f;
+        double age = 0.0;
+        float corr = 0.0f, curLate = v.delayMs, curGain = 1.0f;
+        for (int f = 0; f < F; ++f)
+        {
+            const bool voiced = tgt[(size_t) f] > 0.0 && pitch[(size_t) f] > 0.0;
+            const bool start = tgt[(size_t) f] > 0.0 && (f == 0 || tgt[(size_t) f - 1] <= 0.0 || std::round (tgt[(size_t) f]) != std::round (tgt[(size_t) f - 1]));
+            if (start)
+            {
+                const float r = (rng.nextFloat() + rng.nextFloat() + rng.nextFloat()) / 1.5f - 1.0f; // (-1..1, mostly near 0)
+                noteLate = std::max (0.0f, v.delayMs + 1.8f * v.wanderMs * r);
+                noteScoop = rng.nextFloat() < 0.65f ? scoopy * (0.4f + rng.nextFloat()) : 0.0f;
+                noteSharp = (rng.nextFloat() - 0.5f) * 16.0f * loose;
+                noteGain = juce::Decibels::decibelsToGain ((rng.nextFloat() - 0.5f) * 4.0f * loose);
+                vibPh = rng.nextFloat() * 6.283f;
+                age = 0.0;
+            }
+            if (voiced)
+            {
+                const float want = (float) ((tgt[(size_t) f] - pitch[(size_t) f]) * (1.0 - keep)); // (the original's wobble, mostly out)
+                corr += (want - corr) * 0.5f;
+                const float vib = vibDepth * (float) juce::jlimit (0.0, 1.0, (age - vibWait) / 0.3) * std::sin (6.283f * vibRate * (float) age + vibPh);
+                const float scoop = -noteScoop * (float) std::exp (-age / 0.08);
+                own[(size_t) f] = corr + (vib + scoop + noteSharp) * 0.01f;
+            }
+            else own[(size_t) f] = f > 0 ? own[(size_t) f - 1] * 0.97f : 0.0f; // (a consonant keeps the vowel's shift)
+            // timing: moves quickly where it isn't singing, slowly in a note (its pitch bend is taken out below)
+            const float step = voiced ? 0.35f : 2.0f;
+            curLate += juce::jlimit (-step, step, noteLate - curLate);
+            late[(size_t) f] = curLate;
+            curGain += (noteGain - curGain) * 0.08f;
+            level[(size_t) f] = curGain;
+            age += frameSec;
+        }
+    }
+
     signalsmith::stretch::SignalsmithStretch<float> st;
     st.presetDefault (2, (float) sr);
-    st.setFormantFactor (v.formant, true);
+    st.setFormantFactor (v.formant * (singer ? 0.96f + rng.nextFloat() * 0.08f : 1.0f), true); // (a singer: a voice of its own)
     const int lat = st.inputLatency() + st.outputLatency();
-    const int delay = (int) std::round (v.delayMs * 0.001 * sr);
     const int total = n + lat;
     juce::AudioBuffer<float> src (2, total), dst (2, total);
     src.clear();
     for (int ch = 0; ch < 2; ++ch) src.copyFrom (ch, 0, in, std::min (ch, in.getNumChannels() - 1), 0, n);
-    juce::Random rng ((juce::int64) (v.cents * 1000.0f + v.steps * 77 + v.delayMs * 13 + v.semis * 31 + v.formant * 991));
     float drift = 0.0f;
-    // the singer's timing along the song: its delay, drifting slowly ahead and behind (two slow waves and a
-    // smooth random walk). Reading it late by a changing amount bends its pitch, so that's taken out up front.
-    const int frames = total / hop + 2;
-    std::vector<float> lateMs ((size_t) frames, v.delayMs);
-    if (v.wanderMs > 0.0f)
-    {
-        const float r1 = 0.11f + rng.nextFloat() * 0.08f, r2 = 0.031f + rng.nextFloat() * 0.03f;
-        const float p1 = rng.nextFloat() * 6.283f, p2 = rng.nextFloat() * 6.283f;
-        float walk = 0.0f, walkV = 0.0f;
-        for (int f = 0; f < frames; ++f)
-        {
-            const float t = (float) (f * hop / sr);
-            walkV += (rng.nextFloat() - 0.5f) * 0.002f - walkV * 0.01f - walk * 0.0004f;
-            walk = juce::jlimit (-1.0f, 1.0f, walk + walkV);
-            lateMs[(size_t) f] = std::max (0.0f, v.delayMs + v.wanderMs * (0.45f * std::sin (6.283f * r1 * t + p1) + 0.3f * std::sin (6.283f * r2 * t + p2) + 0.25f * walk));
-        }
-    }
     for (int pos = 0; pos < total; pos += hop)
     {
         const int len = std::min (hop, total - pos);
-        const int frame = juce::jlimit (0, std::max (0, (int) shift.size() - 1), (pos - st.inputLatency()) / hop);
-        drift += (rng.nextFloat() - 0.5f) * 0.6f - drift * 0.02f; // (a singer is never perfectly steady)
-        drift = juce::jlimit (-25.0f, 25.0f, drift);
-        const int of = juce::jlimit (0, frames - 2, pos / hop);
-        const double slope = (lateMs[(size_t) of + 1] - lateMs[(size_t) of]) * 0.001 / ((double) hop / sr); // (how fast it's falling behind)
-        const float fix = (float) (-12.0 * std::log2 (std::max (0.5, 1.0 - slope)));
-        const float semis = (shift.empty() ? 0.0f : shift[(size_t) frame]) + v.semis + (v.cents + drift * v.wobble / 0.6f) * 0.01f + fix;
+        const int frame = juce::jlimit (0, F - 1, (pos - st.inputLatency()) / hop);
+        drift = juce::jlimit (-25.0f, 25.0f, drift + (rng.nextFloat() - 0.5f) * 0.6f - drift * 0.02f); // (a singer is never perfectly steady)
+        float fix = 0.0f;
+        if (singer && frame + 1 < F)
+        {
+            const double slope = (late[(size_t) frame + 1] - late[(size_t) frame]) * 0.001 / frameSec; // (how fast it's falling behind)
+            fix = (float) (-12.0 * std::log2 (std::max (0.5, 1.0 - slope)));
+        }
+        const float semis = shift[(size_t) frame] + own[(size_t) frame] + v.semis + (v.cents + drift * (singer ? 0.3f : 1.0f)) * 0.01f + fix;
         st.setTransposeSemitones (semis, (float) (8000.0 / sr));
         const float* ins[2] = { src.getReadPointer (0, pos), src.getReadPointer (1, pos) };
         float* outs[2] = { dst.getWritePointer (0, pos), dst.getWritePointer (1, pos) };
         st.process (ins, len, outs, len);
     }
-    // placed: late by its delay, panned, at its level
+
+    std::vector<float> mixed ((size_t) total);
+    for (int i = 0; i < total; ++i) mixed[(size_t) i] = 0.5f * (dst.getSample (0, i) + dst.getSample (1, i));
+    if (singer)
+    {
+        // its own tone: more chest or more nose, darker or brighter, and some voices without the crisp "s"
+        juce::IIRFilter body, nose, air, top;
+        body.setCoefficients (juce::IIRCoefficients::makePeakFilter (sr, 220.0 + rng.nextFloat() * 260.0, 0.9, juce::Decibels::decibelsToGain (rng.nextFloat() * 8.0f - 3.0f)));
+        nose.setCoefficients (juce::IIRCoefficients::makePeakFilter (sr, 900.0 + rng.nextFloat() * 900.0, 1.4, juce::Decibels::decibelsToGain (rng.nextFloat() * 9.0f - 3.0f)));
+        air.setCoefficients (juce::IIRCoefficients::makeHighShelf (sr, 4000.0, 0.7, juce::Decibels::decibelsToGain (rng.nextFloat() * 9.0f - 6.0f)));
+        top.setCoefficients (juce::IIRCoefficients::makeLowPass (sr, std::min (0.45 * sr, 5500.0 + rng.nextFloat() * 9000.0), 0.7));
+        // its own breath: soft noise that follows the voice
+        juce::IIRFilter hiss;
+        hiss.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 1800.0 + rng.nextFloat() * 1500.0, 0.7));
+        const float breath = (0.04f + rng.nextFloat() * 0.12f) * (0.5f + 0.5f * v.wobble);
+        float env = 0.0f;
+        const float envK = (float) (1.0 - std::exp (-1.0 / (0.012 * sr)));
+        juce::Random noise (rng.nextInt());
+        for (auto& x : mixed)
+        {
+            env += (std::abs (x) - env) * envK;
+            const float b = hiss.processSingleSampleRaw (noise.nextFloat() * 2.0f - 1.0f) * env * breath * 2.5f;
+            x = top.processSingleSampleRaw (air.processSingleSampleRaw (nose.processSingleSampleRaw (body.processSingleSampleRaw (x)))) + b;
+        }
+    }
+    // a shouted voice: pushed into a soft clip, with more bite around 2 kHz
+    if (v.drive > 0.0f)
+    {
+        juce::IIRFilter bite;
+        bite.setCoefficients (juce::IIRCoefficients::makePeakFilter (sr, 2200.0, 0.8, 1.9f));
+        const float k = 1.0f + v.drive;
+        for (auto& x : mixed) x = std::tanh (bite.processSingleSampleRaw (x) * k) / std::tanh (k);
+    }
+
+    // placed: late by its timing, panned, at its level
     juce::AudioBuffer<float> out (2, n);
     out.clear();
     const float g = juce::Decibels::decibelsToGain (v.gainDb);
     const float a = (juce::jlimit (-1.0f, 1.0f, v.pan) + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
     const float gl = std::cos (a) * 1.41421356f * g, gr = std::sin (a) * 1.41421356f * g;
-    juce::ignoreUnused (delay);
-    std::vector<float> mixed ((size_t) total);
-    for (int i = 0; i < total; ++i) mixed[(size_t) i] = 0.5f * (dst.getSample (0, i) + dst.getSample (1, i));
-    // a shouted voice: pushed into a soft clip, with more bite around 2 kHz
-    juce::IIRFilter bite;
-    if (v.drive > 0.0f)
-    {
-        bite.setCoefficients (juce::IIRCoefficients::makePeakFilter (sr, 2200.0, 0.8, 1.9f));
-        const float k = 1.0f + v.drive;
-        for (auto& x : mixed) x = std::tanh (bite.processSingleSampleRaw (x) * k) / std::tanh (k);
-    }
-    const float br = 0.07f + rng.nextFloat() * 0.06f, bp = rng.nextFloat() * 6.283f; // (its level breathes a little)
     for (int i = 0; i < n; ++i)
     {
-        const int f = juce::jlimit (0, frames - 2, i / hop);
+        const int f = juce::jlimit (0, F - 1, i / hop);
+        const int f2 = std::min (F - 1, f + 1);
         const float fr = (float) (i - f * hop) / (float) hop;
-        const double back = (lateMs[(size_t) f] * (1.0f - fr) + lateMs[(size_t) f + 1] * fr) * 0.001 * sr;
+        const double back = (late[(size_t) f] * (1.0f - fr) + late[(size_t) f2] * fr) * 0.001 * sr;
         const double at = lat + i - back;
         if (at < 0.0) continue;
         const int j = (int) at;
         if (j + 1 >= total) break;
         const float w = (float) (at - j);
-        const float breathe = 1.0f + (v.wanderMs > 0.0f ? 0.14f * std::sin (6.283f * br * (float) (i / sr) + bp) : 0.0f);
-        const float m = (mixed[(size_t) j] * (1.0f - w) + mixed[(size_t) j + 1] * w) * breathe;
+        const float lv = level[(size_t) f] * (1.0f - fr) + level[(size_t) f2] * fr;
+        const float m = (mixed[(size_t) j] * (1.0f - w) + mixed[(size_t) j + 1] * w) * lv;
         out.setSample (0, i, m * gl);
         out.setSample (1, i, m * gr);
     }
