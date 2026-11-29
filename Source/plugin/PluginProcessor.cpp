@@ -327,6 +327,15 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     // Your keyboard: either play notes directly, or hold keys to set the chord
     const bool chordMode = params.getRawParameterValue ("keymode")->load() > 0.5f;
+    {
+        // (your computer keys on the Sound page, in with the MIDI from your DAW or controller)
+        int s1, n1, s2, n2;
+        uiNoteFifo.prepareToRead (uiNoteFifo.getNumReady(), s1, n1, s2, n2);
+        auto add = [&midi] (const UiNote& u) { midi.addEvent (u.on ? juce::MidiMessage::noteOn (1, u.note, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, u.note), 0); };
+        for (int k = 0; k < n1; ++k) add (uiNoteBuf[(size_t) (s1 + k)]);
+        for (int k = 0; k < n2; ++k) add (uiNoteBuf[(size_t) (s2 + k)]);
+        uiNoteFifo.finishedRead (n1 + n2);
+    }
     keyEvents.clear();
     const bool toPads = padsTrack.load() >= 0;
     const bool toDrums = ! toPads && drumKeysTrack.load() >= 0 && juce::Time::getMillisecondCounter() - drumKeysLease.load() < 800;

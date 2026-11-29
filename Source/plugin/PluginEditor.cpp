@@ -3209,7 +3209,59 @@ bool LivePlanetEditor::keyPressed (const KeyPress& k)
     }
     // the Grains page: your letters play it, wherever the keyboard focus landed on the page
     if (page == GrainsTab && grainsPage.isVisible() && grainsPage.keyPressed (k)) return true;
+    // the Sound page: your letters play the instrument
+    if (page == Sound && ! k.getModifiers().isCommandDown() && ! k.getModifiers().isCtrlDown())
+    {
+        const auto c = CharacterFunctions::toLowerCase (k.getTextCharacter() != 0 ? k.getTextCharacter() : (juce_wchar) k.getKeyCode());
+        if (c == 'z') { soundOctave = jmax (-3, soundOctave - 1); return true; }
+        if (c == 'x') { soundOctave = jmin (3, soundOctave + 1); return true; }
+        return keyStateChanged (true);
+    }
     return false;
+}
+
+static int soundNoteOf (juce_wchar c)
+{
+    static const char* keys = "awsedftgyhujkolp;";
+    for (int i = 0; keys[i] != 0; ++i) if (keys[i] == c) return 60 + i;
+    return -1;
+}
+
+void LivePlanetEditor::soundKey (int note, bool on)
+{
+    proc.uiNote (note, on);
+}
+
+bool LivePlanetEditor::keyStateChanged (bool)
+{
+    if (page != Sound)
+    {
+        // (left the page with keys down: let them go)
+        for (auto& [key, note] : soundKeysDown) soundKey (note, false);
+        soundKeysDown.clear();
+        return false;
+    }
+    bool used = false;
+    for (const char* c = "awsedftgyhujkolp;"; *c != 0; ++c)
+    {
+        const int key = (int) *c;
+        const bool down = KeyPress::isKeyCurrentlyDown (key) || KeyPress::isKeyCurrentlyDown ((int) CharacterFunctions::toUpperCase ((juce_wchar) *c));
+        const auto it = soundKeysDown.find (key);
+        if (down && it == soundKeysDown.end())
+        {
+            const int note = jlimit (0, 127, soundNoteOf ((juce_wchar) *c) + 12 * soundOctave);
+            soundKeysDown[key] = note;
+            soundKey (note, true);
+            used = true;
+        }
+        else if (! down && it != soundKeysDown.end())
+        {
+            soundKey (it->second, false);
+            soundKeysDown.erase (it);
+            used = true;
+        }
+    }
+    return used;
 }
 
 void LivePlanetEditor::paintOverChildren (Graphics& g)

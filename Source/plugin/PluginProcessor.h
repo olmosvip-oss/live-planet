@@ -141,6 +141,17 @@ public:
     }
     // the drum editor: your computer keys or a MIDI controller play the kit (and record into the loop)
     std::atomic<int> drumKeysTrack { -1 };
+    // the computer keyboard on the Sound page: notes from the window, played like a MIDI keyboard's
+    struct UiNote { int note = 0; bool on = false; };
+    juce::AbstractFifo uiNoteFifo { 256 };
+    std::array<UiNote, 256> uiNoteBuf {};
+    void uiNote (int note, bool on) // (the message thread)
+    {
+        int s1, n1, s2, n2;
+        uiNoteFifo.prepareToWrite (1, s1, n1, s2, n2);
+        if (n1 > 0) uiNoteBuf[(size_t) s1] = { note, on }; else if (n2 > 0) uiNoteBuf[(size_t) s2] = { note, on };
+        uiNoteFifo.finishedWrite (n1 + n2);
+    }
     std::atomic<bool> soundPageOpen { false }; // the instrument (the Sound page) only plays while its page is open
     std::atomic<int> midiArmTrack { -1 };   // a MIDI track armed (its I button): your keyboard plays its sound, through the track
 

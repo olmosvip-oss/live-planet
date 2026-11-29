@@ -1764,6 +1764,11 @@ private:
     juce::Rectangle<float> undoChip;   // the top bar's "undo ..." (empty when there's nothing to undo)
     juce::String undoShown;
     bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool) override;
+    // the Sound page: your computer keys as piano keys (A to K the white keys, W E T Y U the black, Z / X an octave)
+    std::map<int, int> soundKeysDown; // key -> the note it's playing
+    int soundOctave = 0;
+    void soundKey (int note, bool on);
     juce::Rectangle<int> cardTimeline, cardInstrument, cardSky, cardWeather, plateMix, plateTex, plateFx;
     int page = 0;
     static int tabPage (int tab) { static const int pages[] = { Write, Studio, Voice, GrainsTab, Sound }; return pages[juce::jlimit (0, 4, tab)]; }
