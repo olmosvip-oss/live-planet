@@ -755,8 +755,12 @@ void StudioView::paint (Graphics& g)
                 ++it;
                 while (it != bars.end() && *it == b1) { ++b1; ++it; }
                 auto clip = Rectangle<float> (xOfBar (b0) + 1.5f, row.getY() + 3.0f, xOfBar (b1) - xOfBar (b0) - 3.0f, row.getHeight() - 6.0f);
-                g.setColour (tc.brighter (0.25f).withAlpha (m.mute.load() ? 0.14f : 0.9f));
+                // (a MIDI clip can be picked and dragged too: moved, or copied with option or cmd held)
+                clipHits.push_back ({ i, -1, b0 * lp::song::kTicksPerBar, b1 * lp::song::kTicksPerBar, clip });
+                const bool midiPicked = pickedClips.count ({ i, b0 * lp::song::kTicksPerBar, b1 * lp::song::kTicksPerBar }) > 0;
+                g.setColour (tc.brighter (midiPicked ? 0.45f : 0.25f).withAlpha (m.mute.load() ? 0.14f : 0.9f));
                 g.fillRoundedRectangle (clip, 3.0f);
+                if (midiPicked) { g.setColour (Colours::white); g.drawRoundedRectangle (clip.reduced (0.75f), 3.0f, 1.5f); }
                 auto body = clip;
                 if (row.getHeight() >= 32.0f && clip.getWidth() > 30.0f)
                 {
@@ -1606,7 +1610,7 @@ void StudioView::mouseDrag (const MouseEvent& e)
         // a clip dragged along its lane: where it would land (a whole section), a copy with option held
         if (! clipDragging && e.getDistanceFromDragStart() < 4) return;
         clipDragging = true;
-        dragCopy = e.mods.isAltDown();
+        dragCopy = e.mods.isAltDown() || e.mods.isCommandDown(); // (option or cmd: a copy)
         const int T = lp::song::kTicksPerBar;
         const int total = std::max (1, proc.songJob.getStatus().song.totalBars()) * T, len = dragB1 - dragB0;
         // (the grid: SNAP on, unless option (edges) or cmd (anything) is held; SNAP off: anywhere)
@@ -1694,10 +1698,45 @@ void StudioView::mouseUp (const MouseEvent& e)
     {
         const int tr = dragClipTrack, T = lp::song::kTicksPerBar;
         auto& job = proc.songJob;
-        if (dragMode == 0 && std::abs (dropStartF - dragB0) > 1e-6)
+        const bool copying = e.mods.isAltDown() || e.mods.isCommandDown();
+        const auto stNow = job.getStatus();
+        const bool midiTrack = tr < (int) stNow.tracks.size() && stNow.tracks[(size_t) tr].midi;
+        if (midiTrack && dragMode == 0 && std::abs (dropStartF - dragB0) > 1e-6)
         {
-            // moved (or copied, with option): it plays there, exactly where you let go
-            job.moveClip (tr, dragB0, dragB1, dropStartF, e.mods.isAltDown());
+            // a MIDI clip: its notes moved there (or copied, with option or cmd), like any DAW's MIDI region
+            const auto pv = job.partView (tr);
+            const double b0 = (double) dragB0 / T * 4.0, b1 = (double) dragB1 / T * 4.0, shift = (dropStartF - dragB0) / T * 4.0;
+            std::vector<lp::song::Note> out;
+            for (const auto& nt : pv.notes)
+            {
+                const bool in = nt.beat >= b0 - 1e-6 && nt.beat < b1 - 1e-6;
+                if (! in || copying) out.push_back (nt);
+                if (in) { auto c = nt; c.beat += shift; if (c.beat >= 0.0) out.push_back (c); }
+            }
+            // (where the clip lands, its old notes give way: the new ones replace them)
+            const double d0 = b0 + shift, d1 = b1 + shift;
+            std::vector<lp::song::Note> kept;
+            const size_t movedFrom = out.size();
+            ignoreUnused (movedFrom);
+            for (size_t k = 0; k < out.size(); ++k)
+            {
+                const auto& nt = out[k];
+                const bool fromClip = nt.beat >= d0 - 1e-6 && nt.beat < d1 - 1e-6;
+                const bool isNew = std::any_of (pv.notes.begin(), pv.notes.end(), [&] (const lp::song::Note& o)
+                    { return o.beat >= b0 - 1e-6 && o.beat < b1 - 1e-6 && std::abs (o.beat + shift - nt.beat) < 1e-6 && o.pitch == nt.pitch; });
+                if (fromClip && ! isNew) continue;
+                kept.push_back (nt);
+            }
+            std::sort (kept.begin(), kept.end(), [] (const lp::song::Note& a, const lp::song::Note& b) { return a.beat < b.beat; });
+            job.setNotes (tr, kept);
+            pickedClips.clear();
+            pickedClips.insert ({ tr, dropStart, dropEnd });
+        }
+        else if (midiTrack) {} // (a MIDI clip's edges: its notes are its length)
+        else if (dragMode == 0 && std::abs (dropStartF - dragB0) > 1e-6)
+        {
+            // moved (or copied, with option or cmd): it plays there, exactly where you let go
+            job.moveClip (tr, dragB0, dragB1, dropStartF, copying);
             pickedClips.clear();
             pickedClips.insert ({ tr, dropStart, dropEnd });
         }

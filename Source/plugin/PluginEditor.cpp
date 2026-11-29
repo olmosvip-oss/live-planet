@@ -2026,6 +2026,14 @@ LivePlanetEditor::LivePlanetEditor (LivePlanetProcessor& p)
         lp::demo::doHook() = [this] (const String& what) // (the demo's "do")
         {
             if (what == "grainsTrack") grainsPage.addGrainsMidiTrack();
+            if (what == "notesLast") // (a bar of notes on the last track: C E G C, a beat each)
+            {
+                const int last = (int) proc.songJob.getStatus().tracks.size() - 1;
+                std::vector<lp::song::Note> ns;
+                int k = 0;
+                for (int p : { 60, 64, 67, 72 }) ns.push_back ({ (double) k++, 1.0, p, 0.8f });
+                proc.songJob.setNotes (last, ns);
+            }
             if (what == "armLast")
             {
                 const int last = (int) proc.songJob.getStatus().tracks.size() - 1;
