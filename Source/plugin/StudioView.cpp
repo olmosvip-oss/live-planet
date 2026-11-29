@@ -456,7 +456,7 @@ void StudioView::paint (Graphics& g)
         Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (Rectangle<float> (lx, 0.0f, lw, lanesBottom).toNearestInt());
         int every = 1;
-        while (every * pxPerBar < 30.0f && every < 64) every *= 2;
+        while (every * pxPerBar < 44.0f && every < 64) every *= 2; // (room between the numbers, like Logic)
         const int b0 = std::max (0, (int) std::floor (firstBar)), b1 = std::min (totalBars, (int) std::ceil (firstBar + shownBars));
         g.setColour (Colours::white.withAlpha (0.035f)); // (the loop strip along the top: drag it)
         g.fillRect (Rectangle<float> (lx, 1.0f, lw, 6.0f));
@@ -481,7 +481,7 @@ void StudioView::paint (Graphics& g)
             const bool four = bar % 4 == 0;
             if (pxPerBar >= 9.0f || four)
             {
-                g.setColour (Colours::white.withAlpha (four ? 0.07f : 0.03f));
+                g.setColour (Colours::white.withAlpha (four ? 0.05f : 0.02f));
                 g.drawVerticalLine ((int) x, rowsTop - 2.0f, lanesBottom);
             }
             if (bar % every == 0 && bar < totalBars && x < zoomBtn (3).getX() - 22.0f)
@@ -612,8 +612,10 @@ void StudioView::paint (Graphics& g)
             g.fillRoundedRectangle (Rectangle<float> (hr.getX(), hr.getY(), 4.0f, hr.getHeight()), 2.0f);
         }
         // the lane itself: a faint stripe
-        g.setColour (Colours::white.withAlpha (i % 2 == 0 ? 0.018f : 0.03f));
+        g.setColour (Colours::white.withAlpha (i % 2 == 0 ? 0.012f : 0.022f));
         g.fillRect (Rectangle<float> (lx, row.getY(), lw, row.getHeight()));
+        g.setColour (Colours::black.withAlpha (0.35f)); // (a hairline between lanes: each track its own space)
+        g.drawHorizontalLine ((int) row.getBottom() + 1, lx, lx + lw);
 
         auto pill = [&g] (Rectangle<float> r, const String& label, bool on, Colour onCol)
         {
@@ -747,7 +749,7 @@ void StudioView::paint (Graphics& g)
                 int b1 = b0 + 1;
                 ++it;
                 while (it != bars.end() && *it == b1) { ++b1; ++it; }
-                auto clip = Rectangle<float> (xOfBar (b0) + 1.0f, row.getY(), xOfBar (b1) - xOfBar (b0) - 2.0f, row.getHeight());
+                auto clip = Rectangle<float> (xOfBar (b0) + 1.5f, row.getY() + 3.0f, xOfBar (b1) - xOfBar (b0) - 3.0f, row.getHeight() - 6.0f);
                 g.setColour (tc.brighter (0.25f).withAlpha (m.mute.load() ? 0.14f : 0.9f));
                 g.fillRoundedRectangle (clip, 3.0f);
                 auto body = clip;
@@ -809,30 +811,32 @@ void StudioView::paint (Graphics& g)
                 if (silent.covers (tk)) { tk = silent.nextEdge (tk, E); continue; }
                 int end = silent.nextEdge (tk, E);
                 if (auto sp = t.splitTicks.upper_bound (tk); sp != t.splitTicks.end() && *sp < end) end = *sp;
-                const float x0 = xOfBar ((double) tk / T) + 1.0f, x1 = xOfBar ((double) end / T) - 1.0f;
+                const float x0 = xOfBar ((double) tk / T) + 1.5f, x1 = xOfBar ((double) end / T) - 1.5f;
                 const int c0 = tk;
                 tk = end;
                 if (x1 < lx || x0 > lx + lw || x1 - x0 < 1.0f) continue;
                 const bool isPicked = pickedClips.count ({ i, c0, end }) > 0;
-                auto clip = Rectangle<float> (x0, row.getY(), x1 - x0, row.getHeight());
+                // (a little room above and below each clip, so every lane reads as its own: airy, like Logic)
+                auto clip = Rectangle<float> (x0, row.getY() + 3.0f, x1 - x0, row.getHeight() - 6.0f);
                 clipHits.push_back ({ i, (int) si, c0, end, clip });
-                // the clip in its track's colour (light, like a DAW), the wave dark over it
-                g.setColour (muted ? tc.withAlpha (0.14f) : tc.brighter (isPicked ? 0.45f : 0.25f).withAlpha (0.9f));
-                g.fillRoundedRectangle (clip, 3.0f);
-                g.setColour (tc.withAlpha (muted ? 0.2f : 0.6f));
-                g.drawRoundedRectangle (clip.reduced (0.5f), 3.0f, 1.0f);
+                // the clip in its track's colour (a calmer tint, the name strip stronger), the wave over it
+                g.setColour (muted ? tc.withAlpha (0.12f) : tc.withAlpha (isPicked ? 0.75f : 0.5f));
+                g.fillRoundedRectangle (clip, 5.0f);
+                g.setColour (tc.brighter (0.2f).withAlpha (muted ? 0.2f : 0.75f));
+                g.drawRoundedRectangle (clip.reduced (0.5f), 5.0f, 1.0f);
                 auto body = clip;
                 if (row.getHeight() >= 32.0f && clip.getWidth() > 30.0f)
                 {
                     // a name strip along its top, the way a DAW labels a clip
-                    auto strip = body.removeFromTop (12.0f);
-                    g.setColour (tc.withAlpha (muted ? 0.25f : isPicked ? 0.95f : 0.7f));
-                    g.fillRoundedRectangle (strip, 3.0f);
-                    g.fillRect (strip.withTrimmedTop (6.0f));
+                    auto strip = body.removeFromTop (14.0f);
+                    g.setColour (tc.brighter (0.25f).withAlpha (muted ? 0.25f : isPicked ? 1.0f : 0.92f));
+                    g.fillRoundedRectangle (strip, 5.0f);
+                    g.fillRect (strip.withTrimmedTop (7.0f));
                     g.setColour (Colour (0xff101014).withAlpha (0.9f));
                     g.setFont (font (9.5f, lp::ui::Medium));
-                    g.drawText (t.name, strip.reduced (5.0f, 0.0f), Justification::centredLeft, true);
+                    g.drawText (t.name, strip.reduced (6.0f, 0.0f), Justification::centredLeft, true);
                 }
+                body = body.reduced (0.0f, 2.0f);
                 // the wave as one filled shape: its top and bottom traced along the clip (half-pixel steps, smooth when zoomed in)
                 {
                     const float mid = body.getCentreY(), half = body.getHeight() * 0.5f - 1.5f;
@@ -867,14 +871,14 @@ void StudioView::paint (Graphics& g)
                         for (size_t k = 1; k < upper.size(); ++k) wave.lineTo (upper[k]);
                         for (size_t k = lower.size(); k-- > 0;) wave.lineTo (lower[k]);
                         wave.closeSubPath();
-                        g.setColour (Colour (0xff121216).withAlpha (muted ? 0.3f : 0.7f));
+                        g.setColour (tc.brighter (0.6f).withAlpha (muted ? 0.3f : 0.85f)); // (a light wave on the calmer tint)
                         g.fillPath (wave);
                     }
                 }
                 if (isPicked)
                 {
                     g.setColour (Colours::white);
-                    g.drawRoundedRectangle (clip.reduced (0.75f), 3.0f, 1.5f);
+                    g.drawRoundedRectangle (clip.reduced (0.75f), 5.0f, 1.5f);
                     // its edges: drag them to make it shorter or longer
                     if (clip.getWidth() > 24.0f)
                         for (float ex : { clip.getX() + 2.0f, clip.getRight() - 5.0f })
