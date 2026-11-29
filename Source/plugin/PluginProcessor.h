@@ -87,6 +87,8 @@ public:
     lp::Sampler sampler;
     // GRAINS: the granular instrument (its own page). While that page is open, your keys play it.
     lp::grains::Synth grainSynth;
+    lp::grains::Synth armGrains;              // an armed Grains MIDI track: your keys play its grains (its sound, its settings)
+    std::atomic<bool> armIsGrains { false };
     std::atomic<bool> grainsActive { false };
     std::shared_ptr<lp::grains::Source> grainSource;  // (message thread) the sound it's playing
     lp::grains::Settings grainSettings;                // (message thread) everything set on the page

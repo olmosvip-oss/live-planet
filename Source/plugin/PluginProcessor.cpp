@@ -163,6 +163,7 @@ void LivePlanetProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     sampleFx.prepare (sampleRate, maxBlock);
     samplerFx.prepare (sampleRate, maxBlock);
     grainSynth.prepare (sampleRate, maxBlock);
+    armGrains.prepare (sampleRate, maxBlock);
     for (auto* v : { &smpL, &smpR, &smpSendL, &smpSendR }) v->assign ((size_t) maxBlock, 0.0f);
     // room for 60 seconds of your voice (made here, so recording never allocates)
     if (recBuf.getNumSamples() < (int) (sampleRate * 60.0)) recBuf.setSize (2, (int) (sampleRate * 60.0));
@@ -387,7 +388,8 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         // an armed MIDI track: your notes play its sound (heard through the track, so its meter moves)
         if (const int arm = midiArmTrack.load(); arm >= 0 && ! toPads && ! toDrums && (msg.isNoteOn() || msg.isNoteOff()))
         {
-            if (msg.isNoteOn()) liveDrums.audition (msg.getNoteNumber(), msg.getFloatVelocity());
+            if (armIsGrains.load()) { if (msg.isNoteOn()) armGrains.noteOn (msg.getNoteNumber(), msg.getFloatVelocity()); else armGrains.noteOff (msg.getNoteNumber()); }
+            else if (msg.isNoteOn()) liveDrums.audition (msg.getNoteNumber(), msg.getFloatVelocity());
             // (recording: kept with its place in this block; its song position is worked out below)
             if (recordOn.load() && midiRecBlockCount < (int) midiRecBlock.size())
                 midiRecBlock[(size_t) midiRecBlockCount++] = { (double) m.samplePosition, msg.getNoteNumber(), msg.getFloatVelocity(), msg.isNoteOn() };
@@ -695,6 +697,12 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             std::fill (liveL.begin(), liveL.begin() + n, 0.0f);
             std::fill (liveR.begin(), liveR.begin() + n, 0.0f);
             liveDrums.process (liveL.data(), liveR.data(), n, getSampleRate(), false, 0.0, 0.0, 1.0f);
+            if (armIsGrains.load() && dk == midiArmTrack.load())
+            {
+                lp::grains::Transport gt;
+                gt.playing = songPlaying.load(); gt.bpm = t.bpm > 0.0 ? t.bpm : 120.0;
+                armGrains.process (liveL.data(), liveR.data(), n, gt);
+            }
             const auto& m = studio.mix[(size_t) dk];
             const float g = m.mute.load() ? 0.0f : juce::Decibels::decibelsToGain (m.gainDb.load());
             const float p = m.pan.load();

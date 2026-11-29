@@ -9,6 +9,7 @@
 #include "OneNote.h"
 #include "Chops.h"
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "../engine/GrainSynth.h"
 #include <signalsmith-stretch/signalsmith-stretch.h>
 
 namespace lp::song
@@ -1230,6 +1231,43 @@ bool renderPart (const Song& song, const Part& partIn, const RenderSettings& rs,
         }
         const int n = std::min (v.getNumSamples(), total);
         for (int i = 0; i < n; ++i) { L[i] += v.getSample (0, i); R[i] += v.getSample (1, i); }
+    }
+    else if (part.grains.isNotEmpty() && part.samplePath.isNotEmpty())
+    {
+        // a Grains MIDI track: its notes play the sound through the grain engine with its Grains settings, the same as
+        // playing the Grains page (each note held for its length, the grains in time with the song)
+        if (auto gsrc = lp::grains::load (juce::File (part.samplePath)))
+        {
+            lp::grains::Synth syn;
+            const int block = 512;
+            syn.prepare (sr, block);
+            syn.setSource (gsrc);
+            syn.setSettings (lp::grains::fromVar (juce::JSON::parse (part.grains)));
+            std::vector<float> dl (block), dr (block);
+            lp::grains::Transport tr;
+            tr.playing = true; tr.bpm = song.bpm > 0.0 ? song.bpm : 120.0;
+            syn.process (dl.data(), dr.data(), 1, tr); // (the sound and settings taken in before the first note)
+            struct Ev { long at; int note; float vel; bool on; };
+            std::vector<Ev> evs;
+            for (const auto& note : part.notes)
+            {
+                evs.push_back ({ (long) (note.beat * spb), note.pitch, note.velocity, true });
+                evs.push_back ({ (long) ((note.beat + note.length) * spb), note.pitch, 0.0f, false });
+            }
+            std::sort (evs.begin(), evs.end(), [] (const Ev& a, const Ev& b) { return a.at != b.at ? a.at < b.at : (! a.on && b.on); });
+            size_t k = 0;
+            long pos = evs.empty() ? (long) total : std::max (0L, evs.front().at);
+            while (pos < (long) total)
+            {
+                while (k < evs.size() && evs[k].at <= pos) { if (evs[k].on) syn.noteOn (evs[k].note, evs[k].vel); else syn.noteOff (evs[k].note); ++k; }
+                long next = k < evs.size() ? evs[k].at : (long) total;
+                const int n = (int) std::max (1L, std::min ({ (long) block, next - pos, (long) total - pos }));
+                tr.ppq = (double) pos / spb;
+                syn.process (L + pos, R + pos, n, tr);
+                pos += n;
+                if (k >= evs.size() && pos > evs.back().at + (long) (4.0 * sr)) break; // (the last grains rung out)
+            }
+        }
     }
     else if (part.resound && part.samplePath.isNotEmpty())
     {

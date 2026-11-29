@@ -1140,49 +1140,20 @@ void GrainsPage::addAsMidiTrack()
     if (! st.haveSong || proc.grainSource == nullptr || recordingNow.load()) return;
     auto src = proc.grainSource;
     const auto settings = set();
-    const auto folder = st.files.folder.getChildFile ("grains");
-    folder.createDirectory();
     const auto name = src->name.substring (0, 24);
-    const auto out = folder.getChildFile (File::createLegalFileName ("grains " + name + " C4 " + String (Time::getMillisecondCounter() % 100000) + ".wav"));
-    recordingNow = true;
-    syncControls();
-    repaint();
-    SafePointer<GrainsPage> self (this);
-    LivePlanetProcessor* p = &proc;
-    Thread::launch ([self, p, src, settings, out, name]
+    // the track plays this very sound through the grain engine with these settings (the same as this page); a sound
+    // that isn't a file (made from your song) is kept next to the song first
+    File sound (src->path);
+    if (! sound.existsAsFile())
     {
-        const double sr = 48000.0;
-        const int block = 512, held = (int) (4.0 * sr), length = held + (int) (2.0 * sr);
-        juce::AudioBuffer<float> buf (2, length);
-        buf.clear();
-        G::Synth syn;
-        syn.prepare (sr, block);
-        syn.setSource (src);
-        syn.setSettings (settings);
-        G::Transport t;
-        t.playing = true; t.bpm = 120.0;
-        syn.noteOn (60, 0.85f);
-        for (int i = 0; i < length; i += block)
-        {
-            const int n = std::min (block, length - i);
-            if (i >= held && i - block < held) syn.noteOff (60);
-            t.ppq = (double) i / sr * 2.0;
-            syn.process (buf.getWritePointer (0, i), buf.getWritePointer (1, i), n, t);
-        }
-        if (const float pk = buf.getMagnitude (0, length); pk > 0.0001f) buf.applyGain (0.7f / pk);
+        const auto folder = st.files.folder.getChildFile ("grains");
+        folder.createDirectory();
+        sound = folder.getChildFile (File::createLegalFileName ("grains source " + name + " " + String (Time::getMillisecondCounter() % 100000) + ".wav"));
         WavAudioFormat wav;
-        bool ok = false;
-        if (std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (out), sr, 2, 24, {}, 0)); w != nullptr)
-            ok = w->writeFromAudioSampleBuffer (buf, 0, length);
-        MessageManager::callAsync ([self, p, out, name, ok]
-        {
-            if (ok) p->songJob.addMidiTrackOnSound (out, name);
-            if (self == nullptr) return;
-            self->recordingNow = false;
-            self->syncControls();
-            self->repaint();
-            if (self->onMessage) self->onMessage (ok ? "a Grains MIDI track is in your song: arm it (I) in the Studio to play it, or write its notes"
-                                                     : String ("couldn't make the Grains instrument"));
-        });
-    });
+        if (std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (sound), src->sampleRate, (unsigned) src->audio.getNumChannels(), 24, {}, 0)); w != nullptr)
+            w->writeFromAudioSampleBuffer (src->audio, 0, src->audio.getNumSamples());
+    }
+    if (! sound.existsAsFile()) { if (onMessage) onMessage ("couldn't make the Grains instrument"); return; }
+    proc.songJob.addMidiTrackOnSound (sound, name, JSON::toString (G::toVar (settings), true));
+    if (onMessage) onMessage ("a Grains MIDI track is in your song: arm it (I) in the Studio to play it, or write its notes");
 }

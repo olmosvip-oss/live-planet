@@ -3643,19 +3643,31 @@ public:
     }
     std::pair<int, juce::String> pendingMidi;
     // a MIDI track on a sound you made (the Grains page's sound, held as one note): its notes play that sound
-    void addMidiTrackOnSound (const juce::File& sound, const juce::String& label)
+    void addMidiTrackOnSound (const juce::File& sound, const juce::String& label, const juce::String& grainsJson = {})
     {
         {
             const juce::ScopedLock sl (lock);
             if (current.parts.empty() || (int) current.parts.size() >= StudioPlayer::maxTracks) return;
             pendingMidi = { -2, label };
             pendingMidiSound = sound;
+            pendingMidiGrains = grainsJson;
             edits.push_back ({ 0, EditOp::AddMidi });
             status.editing = true;
         }
         startIfNeeded();
     }
     juce::File pendingMidiSound;
+    juce::String pendingMidiGrains; // (a Grains track: its settings)
+    // a Grains MIDI track's sound and settings (false: not one)
+    bool grainsOf (int track, juce::String& path, juce::String& json) const
+    {
+        const juce::ScopedLock sl (lock);
+        if (track < 0 || track >= (int) current.parts.size()) return false;
+        const auto& p = current.parts[(size_t) track];
+        if (p.grains.isEmpty()) return false;
+        path = p.samplePath; json = p.grains;
+        return true;
+    }
     // the one-shot in your library whose name fits the words best (empty: none fits)
     juce::String oneShotFor (const juce::String& words)
     {
@@ -4169,7 +4181,8 @@ private:
             std::pair<int, juce::String> req;
             lp::song::Song song;
             juce::File sound;
-            { const juce::ScopedLock sl (lock); req = pendingMidi; song = current; sound = pendingMidiSound; }
+            juce::String grainsJson;
+            { const juce::ScopedLock sl (lock); req = pendingMidi; song = current; sound = pendingMidiSound; grainsJson = pendingMidiGrains; pendingMidiGrains.clear(); }
             lp::song::Part part;
             part.kind = lp::song::PartKind::Melody;
             part.midi = true;
@@ -4177,9 +4190,16 @@ private:
             int n = 1;
             for (auto& p : song.parts) if (juce::String (p.name).startsWith (prefix)) ++n;
             part.name = (prefix + juce::String (n)).toStdString();
-            if (req.first == -2 && sound.existsAsFile())
+            if (req.first == -2 && sound.existsAsFile() && grainsJson.isNotEmpty())
             {
-                // your Grains sound, played at each note's pitch (it was recorded on C4)
+                // your Grains sound and settings: its notes play the grain engine, just like the Grains page
+                part.grains = grainsJson;
+                part.samplePath = sound.getFullPathName();
+                part.source = "grains: " + req.second;
+            }
+            else if (req.first == -2 && sound.existsAsFile())
+            {
+                // (older: your Grains sound recorded on C4, played at each note's pitch)
                 part.resound = true;
                 part.samplePath = sound.getFullPathName();
                 part.source = "grains: " + req.second;
