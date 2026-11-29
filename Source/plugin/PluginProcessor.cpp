@@ -384,6 +384,9 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 midiRecBlock[(size_t) midiRecBlockCount++] = { (double) m.samplePosition, msg.getNoteNumber(), msg.getFloatVelocity(), msg.isNoteOn() };
             continue;
         }
+        // the instrument (the Sound page's) only plays while its page is open: on any other page your notes play
+        // nothing here (in the Studio, arm a MIDI track's I to play it). Notes let go still let go (nothing hangs)
+        if (msg.isNoteOn() && ! soundPageOpen.load()) continue;
         if (msg.isNoteOn())
         {
             held.set ((size_t) msg.getNoteNumber());

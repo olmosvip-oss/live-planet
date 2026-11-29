@@ -296,6 +296,10 @@ void StudioView::showAddMenu()
         midi.addItem (2999, "A sound from my library... (type what it should sound like)");
         midi.addSeparator();
         for (int s = 0; s < lp::kNumBuiltIns; ++s) midi.addItem (3000 + s, lp::profileFor ((lp::SoundId) s).name);
+        midi.addSeparator();
+        // the Grains page's sound as an instrument: a MIDI track you arm (I), play and record, like any other
+        const bool grains = grainsHasSound && grainsHasSound();
+        midi.addItem (2980, grains ? "Grains (the sound on the Grains page)" : "Grains (load a sound on the Grains page first)", grains);
         m.addSeparator();
         m.addSubMenu ("MIDI track (write your own notes)", midi);
         m.addItem (2990, "Audio track (record into it)");
@@ -312,6 +316,7 @@ void StudioView::showAddMenu()
                      {
                          if (r >= 3000 && r < 3000 + lp::kNumBuiltIns) { proc.songJob.addMidiTrack (r - 3000, {}); return; }
                          if (r == 2990) { addAudioTrack(); return; }
+                         if (r == 2980) { if (onAddGrainsTrack) onAddGrainsTrack(); return; }
                          if (r == 2999)
                          {
                              auto* w = new AlertWindow ("A MIDI track", "On the one-shot in your library that fits what you type.", MessageBoxIconType::NoIcon, this);

@@ -750,6 +750,8 @@ private:
     void askResound (int track) { if (onResound) onResound (track); } // "change its sound": the layer window, with its notes
 public:
     std::function<void (int)> onResound;
+    std::function<void()> onAddGrainsTrack;    // MIDI track > Grains: the Grains page's sound, played with notes
+    std::function<bool()> grainsHasSound;      // (is there a sound on the Grains page to use)
 private:
     juce::Point<float> lastMouse;
     bool hoverRemove = false;

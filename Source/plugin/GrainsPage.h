@@ -12,6 +12,9 @@ class GrainsPage : public juce::Component,
                    private juce::Timer
 {
 public:
+    // the sound on this page, as a MIDI track in the song (the Studio's "MIDI track > Grains"): arm it, play it, record it
+    void addGrainsMidiTrack() { addAsMidiTrack(); }
+    bool hasSound() const;
     GrainsPage (LivePlanetProcessor& p, const lp::ui::Theme*& theme);
     ~GrainsPage() override;
     void shown (bool on);                       // the page opened / closed (your keys play it while it's open)

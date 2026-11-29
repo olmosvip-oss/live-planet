@@ -2019,6 +2019,8 @@ LivePlanetEditor::LivePlanetEditor (LivePlanetProcessor& p)
         layerPopup->toFront (true);
     };
     // right-click a track, "change its sound": the layer window on "generate sound", playing that track's notes
+    studioView.onAddGrainsTrack = [this] { grainsPage.addGrainsMidiTrack(); };
+    studioView.grainsHasSound = [this] { return grainsPage.hasSound(); };
     studioView.onResound = [this] (int track)
     {
         const int n = (int) proc.songJob.getStatus().song.sections.size();

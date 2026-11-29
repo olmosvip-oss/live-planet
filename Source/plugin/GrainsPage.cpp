@@ -1132,6 +1132,8 @@ void GrainsPage::addToSong()
 
 // the Grains sound as an instrument: one held C4 (4 seconds, then let go, with its tail), saved with the song;
 // a new MIDI track plays it at each note's pitch (your keyboard plays it too, when the track is armed)
+bool GrainsPage::hasSound() const { return proc.grainSource != nullptr; }
+
 void GrainsPage::addAsMidiTrack()
 {
     const auto st = proc.songJob.getStatus();
