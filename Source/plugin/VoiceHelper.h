@@ -443,6 +443,25 @@ private:
         }
         poll();
     }
+public:
+    // the voice a job was sung in (empty: not known here, e.g. made before Loopwright was last opened)
+    juce::String voiceOf (const juce::String& jobId) const
+    {
+        const std::lock_guard<std::mutex> l (lock);
+        if (auto it = jobVoice.find (jobId); it != jobVoice.end()) return it->second;
+        return {};
+    }
+    // the spoken tag on every phrase of an unlicensed voice (a take, or a vocal edited from one)
+    static void addTag (juce::AudioBuffer<float>& b, double sr)
+    {
+        juce::WavAudioFormat tw;
+        std::unique_ptr<juce::AudioFormatReader> tr (tw.createReaderFor (new juce::MemoryInputStream (BinaryData::tag_wav, (size_t) BinaryData::tag_wavSize, false), true));
+        if (tr == nullptr) return;
+        juce::AudioBuffer<float> tag (1, (int) tr->lengthInSamples);
+        tr->read (&tag, 0, tag.getNumSamples(), 0, true, false);
+        lp::watermark::addTagToPhrases (b, sr, tag, tr->sampleRate);
+    }
+private:
     // a fetched vocal of Jordan's voices, in place: the license owner's tag written into it (the take is otherwise
     // left exactly as sung)
     static void finishVocal (const juce::File& wavFile, bool jordan)
@@ -460,16 +479,9 @@ private:
         auto owner = lp::license::ownerOf (lp::license::jordanFile().loadFileAsString(), lp::license::publicKey(), lp::license::jordanPrefix());
         if (jordan && ! lp::license::jordanLicensed())
         {
-            // no license: the spoken tag over it, until it's bought
+            // no license: the spoken tag on every phrase, until it's bought
             owner = "unlicensed";
-            juce::WavAudioFormat tw;
-            std::unique_ptr<juce::AudioFormatReader> tr (tw.createReaderFor (new juce::MemoryInputStream (BinaryData::tag_wav, (size_t) BinaryData::tag_wavSize, false), true));
-            if (tr != nullptr)
-            {
-                juce::AudioBuffer<float> tag (1, (int) tr->lengthInSamples);
-                tr->read (&tag, 0, tag.getNumSamples(), 0, true, false);
-                lp::watermark::addSpokenTag (b, sr, tag, tr->sampleRate);
-            }
+            addTag (b, sr);
         }
         if (owner.isEmpty()) owner = "licensed";
         if (jordan) lp::watermark::embed (b, sr, lp::watermark::idOf (owner));

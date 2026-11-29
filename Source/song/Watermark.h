@@ -134,6 +134,68 @@ inline void addSpokenTag (juce::AudioBuffer<float>& buf, double sr, const juce::
     }
 }
 
+// the spoken tag at the start of every phrase (a phrase: singing with no gap longer than 0.35 s), and every
+// `every` seconds within a long one, as loud as the singing there. Every phrase someone could cut out or re-record
+// from carries it (an unlicensed voice).
+inline void addTagToPhrases (juce::AudioBuffer<float>& buf, double sr, const juce::AudioBuffer<float>& tag, double tagSr, double every = 6.0)
+{
+    const int n = buf.getNumSamples(), chs = buf.getNumChannels(), tn = tag.getNumSamples();
+    if (n <= 0 || tn <= 0 || sr <= 0 || tagSr <= 0) return;
+    const int len = (int) ((double) tn * sr / tagSr);
+    std::vector<float> t ((size_t) len);
+    double tagRms = 0.0;
+    for (int i = 0; i < len; ++i)
+    {
+        const double p = (double) i * tagSr / sr;
+        const int a = juce::jmin ((int) p, tn - 1), b = juce::jmin (a + 1, tn - 1);
+        const float f = (float) (p - a);
+        t[(size_t) i] = tag.getSample (0, a) * (1.0f - f) + tag.getSample (0, b) * f;
+        tagRms += (double) t[(size_t) i] * t[(size_t) i];
+    }
+    tagRms = std::sqrt (tagRms / juce::jmax (1, len));
+    if (tagRms < 1e-6) return;
+    // how loud it is, 50 times a second
+    const int hop = juce::jmax (1, (int) (0.02 * sr)), frames = n / hop + 1;
+    std::vector<float> lvl ((size_t) frames, 0.0f);
+    float peak = 0.0f;
+    for (int f = 0; f < frames; ++f)
+    {
+        double s = 0.0; int k = 0;
+        for (int i = f * hop; i < juce::jmin (n, (f + 1) * hop); ++i, ++k)
+            for (int c = 0; c < chs; ++c) s += (double) buf.getSample (c, i) * buf.getSample (c, i) / chs;
+        lvl[(size_t) f] = k > 0 ? (float) std::sqrt (s / k) : 0.0f;
+        peak = std::max (peak, lvl[(size_t) f]);
+    }
+    if (peak < 0.003f) return;
+    const float on = std::max (0.004f, peak * 0.06f); // (singing: within ~24 dB of the loudest)
+    const int gapFrames = (int) (0.35 * sr / hop), everyFrames = (int) (every * sr / hop);
+    auto place = [&] (int at)
+    {
+        double s = 0.0; int k = 0;
+        for (int f = at / hop; f < juce::jmin (frames, (at + len) / hop + 1); ++f, ++k) s += (double) lvl[(size_t) f] * lvl[(size_t) f];
+        const float v = k > 0 ? (float) std::sqrt (s / k) : 0.0f;
+        const float g = (float) (std::max (v, on) / tagRms * 1.1);
+        for (int i = 0; i < len && at + i < n; ++i)
+            for (int c = 0; c < chs; ++c) buf.addSample (c, at + i, t[(size_t) i] * g);
+    };
+    int f = 0;
+    while (f < frames)
+    {
+        while (f < frames && lvl[(size_t) f] < on) ++f;
+        if (f >= frames) break;
+        // a phrase: from here until the singing stops for longer than the gap
+        const int start = f;
+        int last = f, quiet = 0;
+        for (; f < frames; ++f)
+        {
+            if (lvl[(size_t) f] >= on) { last = f; quiet = 0; }
+            else if (++quiet > gapFrames) break;
+        }
+        for (int at = start; at <= last; at += everyFrames) place (at * hop);
+        f = last + 1;
+    }
+}
+
 struct Found { bool found = false; juce::uint32 id = 0; float confidence = 0.0f; int cycles = 0; };
 
 // (an in-place radix-2 FFT, for the scan)

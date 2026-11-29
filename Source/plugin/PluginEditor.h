@@ -1213,7 +1213,8 @@ public:
     void openSection (const juce::String& sectionName); // (from the Studio: a drawn vocal double-clicked)
     // a recording of you (Create with AI's take, from the section's start): its melody becomes the notes, and the
     // recording itself is the voice they play, so each note can be moved, stretched and re-pitched (like Flex Pitch)
-    void useRecording (const juce::File& take, int sectionIndex, const juce::String& words, double fileStartsAt = -1.0); // (-1: the section's start)
+    void useRecording (const juce::File& take, int sectionIndex, const juce::String& words, double fileStartsAt = -1.0, // (-1: the section's start)
+                       const juce::String& voiceUsed = {}); // (the voice that sang it: an AI version's; empty: your own take)
 private:
     juce::TextButton recBtn { "record melody" };
     double markerBeat = 0.0;                   // the marker: where "play section" starts (beats into the section)
@@ -1248,6 +1249,8 @@ private:
     struct Voiced;
     std::shared_ptr<Voiced> voiced;
     std::map<juce::String, std::vector<Note>> sentNotes; // by token: the notes each take was sung from
+    std::map<juce::String, juce::String> sentVoice;      // by token: the voice that sang it (an unlicensed one: tagged)
+    juce::String recordingVoice;                         // (useRecording's: the voice its take was sung in)
     juce::String loadedToken, voicedKey;
     int nextId = 1;
     // several notes picked at once (by id): shift-click, a box (shift-drag), cmd+A; dragged, copied (option-drag) and
@@ -1438,7 +1441,7 @@ private:
     Segmented who { { "Write melody", "I sing it" }, [this] { return whoSings; }, [this] (int i) { whoSings = i; clean.setToggleState (i == 1, juce::dontSendNotification); resized(); refreshButtons(); repaint(); }, th };
     juce::TextButton recordTake { "Record my take" }, useTake { "Use a recording..." }, hearTake { "hear it" }, editTake { "Edit in Draw & sing" };
 public:
-    std::function<void (const juce::File&, int, const juce::String&, double)> onEditTake; // (take, song section, its words, where in the song the file starts: -1 the section)
+    std::function<void (const juce::File&, int, const juce::String&, double, const juce::String&)> onEditTake; // (take, song section, its words, where in the song the file starts: -1 the section, the voice that sang it: empty your own)
 private:
     juce::String notReady; // (why Create is greyed out)
     juce::File takeFile;          // your take, cut to the section

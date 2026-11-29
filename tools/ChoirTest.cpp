@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/song/Stack.h"
 #include "../Source/song/Vocal.h"
+#include "../Source/song/Watermark.h"
 
 int main (int argc, char** argv)
 {
@@ -16,6 +17,18 @@ int main (int argc, char** argv)
     lp::song::tune::Settings s;
     s.key = argc > 4 ? std::atoi (argv[4]) : 9;
     s.scale = 1;
+    if (juce::String (argv[3]) == "tag") // ChoirTest <in> <out> tag <tag.wav>: the spoken tag on every phrase
+    {
+        std::unique_ptr<juce::AudioFormatReader> tr { fm.createReaderFor (juce::File (argv[4])) };
+        if (tr == nullptr) return 4;
+        juce::AudioBuffer<float> tag (1, (int) tr->lengthInSamples);
+        tr->read (&tag, 0, tag.getNumSamples(), 0, true, false);
+        lp::watermark::addTagToPhrases (buf, rd->sampleRate, tag, tr->sampleRate);
+        juce::File (argv[2]).deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w { wav.createWriterFor (new juce::FileOutputStream (juce::File (argv[2])), rd->sampleRate, (unsigned) buf.getNumChannels(), 24, {}, 0) };
+        return w != nullptr && w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples()) ? 0 : 3;
+    }
     if (juce::String (argv[3]) == "limit") // ChoirTest <in> <out> limit <gain dB> [ceiling dB]: the master limiter over a mix
     {
         lp::song::VocalChain c = lp::song::masterDefault();

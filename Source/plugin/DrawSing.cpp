@@ -28,6 +28,7 @@ struct DrawSing::Voiced
     std::vector<float> env;                             // how loud the take is, 200 times a second (the notes' shapes)
     std::vector<double> pitchTrack;                     // its pitch (MIDI, 0 = none), 200 times a second
     std::shared_ptr<AudioBuffer<float>> lastRender;     // the section in your voice, as the notes are now
+    String voiceName;                                   // the voice the take was sung in (an unlicensed one: tagged)
     String renderedKey;                                 // (which notes it was rendered from)
 
     // where each word really is in the take: the singer doesn't keep exactly to the notes it was given (a word held a
@@ -1333,6 +1334,7 @@ void DrawSing::singIt()
     }
     sentKey = noteKey();
     sentNotes[token] = notes; // (the notes this take is sung from: your voice is played live from it once it's in)
+    sentVoice[token] = voice.getText();
     lastToken = token;
     if (autoAdd != nullptr) autoAdd->bends[token] = bends;
     auto score = lp::song::lyricmelody::toScore (sendLines, st.song.bpm);
@@ -1695,6 +1697,7 @@ void DrawSing::bake()
     const String token = String::toHexString (Random::getSystemRandom().nextInt64()).substring (0, 10);
     const auto file = st.files.folder.getChildFile ("voice").getChildFile ("drawn " + String (st.song.sections[(size_t) c].name) + " " + token + ".wav");
     const String name = "drawn, " + String (st.song.sections[(size_t) c].name);
+    sentVoice[token] = sentVoice.count (lastToken) != 0 ? sentVoice[lastToken] : voice.getText(); // (the same take's voice)
     sentNotes[token] = notes;
     lastToken = loadedToken = token; // (your voice keeps coming from the take as sung: it isn't loaded again)
     sentKey = bakedKey = shownKey;
@@ -1731,6 +1734,7 @@ void DrawSing::loadTake (const String& token, const File& file)
     if (it == sentNotes.end()) return;
     auto v = std::make_shared<Voiced>();
     v->sungNotes = it->second;
+    v->voiceName = sentVoice.count (token) != 0 ? sentVoice[token] : voice.getText();
     for (auto& n : it->second) v->asDrawn[n.id] = n;
     v->bpm = proc.songJob.getStatus().song.bpm;
     const double start = sectionStartSeconds(), len = sectionBeats() * 60.0 / jmax (40.0, v->bpm) + 2.0;
@@ -1775,7 +1779,9 @@ void DrawSing::renderVoice()
     const int gen = ++v->generation;
     auto* p = &proc;
     const String key = noteKey();
-    Thread::launch ([v, list, use, bpm, start, len, gen, p, key]
+    // an unlicensed voice: its spoken tag on every phrase of what you hear and keep, however it's edited
+    const bool tagIt = lp::license::isJordanVoice (v->voiceName) && ! lp::license::jordanLicensed();
+    Thread::launch ([v, list, use, bpm, start, len, gen, p, key, tagIt]
     {
         const double sr = StudioPlayer::fileRate, spb = 60.0 / bpm;
         auto out = std::make_shared<AudioBuffer<float>> (2, (int) (len * sr));
@@ -1831,6 +1837,7 @@ void DrawSing::renderVoice()
         // (a safety net, for words you changed: a sudden blow-up, far louder than the word around it, is held down;
         // anything normal, and your own word volumes, are left exactly as they are)
         lp::song::vocallevel::process (*out, sr, 6.0f, 0.0f, false);
+        if (tagIt) lp::voice::Client::addTag (*out, sr);
         MessageManager::callAsync ([v, out, gen, p, start, key]
         {
             if (v->generation.load() != gen) return;
@@ -1870,8 +1877,9 @@ void DrawSing::leave()
 // a drawn vocal double-clicked in the Studio: its section, here (the notes you drew are kept while Loopwright is open)
 // your take (from Create with AI) as the voice: the melody heard in it becomes the notes, and each note plays its own
 // piece of your recording, so moving a note re-pitches what you sang (formants kept) instead of singing it again
-void DrawSing::useRecording (const File& take, int sectionIndex, const String& words, double fileStartsAt)
+void DrawSing::useRecording (const File& take, int sectionIndex, const String& words, double fileStartsAt, const String& voiceUsed)
 {
+    recordingVoice = voiceUsed;
     const auto st = proc.songJob.getStatus();
     if (! take.existsAsFile() || ! st.haveSong || sectionIndex < 0 || sectionIndex >= (int) st.song.sections.size()) return;
     if (section.getSelectedItemIndex() != sectionIndex) section.setSelectedItemIndex (sectionIndex, sendNotification);
@@ -1974,6 +1982,7 @@ void DrawSing::useRecording (const File& take, int sectionIndex, const String& w
             // the notes are your take's: each plays its own piece of it (nothing to sing; move one and it's re-pitched)
             auto* p = &self->proc;
             self->sentNotes[token] = self->notes;
+            self->sentVoice[token] = self->recordingVoice;
             p->drawnFiles[token] = file;
             self->lastToken = token;
             self->loadedToken.clear(); // (loaded as your voice in a moment)
@@ -2059,6 +2068,7 @@ void DrawSing::saveSection()
                 o->setProperty ("token", lastToken);
                 o->setProperty ("take", t->second.getFullPathName());
                 o->setProperty ("sung", notesToVar (sn->second));
+                if (auto sv = sentVoice.find (lastToken); sv != sentVoice.end()) o->setProperty ("sungVoice", sv->second);
             }
     all.getDynamicObject()->setProperty (String (st.song.sections[(size_t) c].name), var (o));
     f.getParentDirectory().createDirectory();
@@ -2085,6 +2095,8 @@ void DrawSing::restoreSection()
     if (token.isNotEmpty() && take.existsAsFile())
     {
         sentNotes[token] = notesFromVar (e["sung"]);
+        // (the voice that sang it; saved before this was kept: the voice picked now)
+        sentVoice[token] = e.hasProperty ("sungVoice") ? e["sungVoice"].toString() : voice.getText();
         proc.drawnFiles[token] = take;
         lastToken = token;
         loadedToken.clear(); // (loaded again, for this section)

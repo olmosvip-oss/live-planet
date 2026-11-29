@@ -123,7 +123,7 @@ VoicePage::VoicePage (LivePlanetProcessor& p, const lp::ui::Theme*& theme) : pro
         const int c = section.getSelectedItemIndex();
         if (! takeFile.existsAsFile() || c < 0 || c >= (int) sectionInfo.size() || onEditTake == nullptr) return;
         if (hearTake.getButtonText() == "stop") { proc.setVoicePreview (nullptr); proc.previewPlaying = false; hearTake.setButtonText ("hear it"); }
-        onEditTake (takeFile, sectionInfo[(size_t) c].first, lyrics.getText(), -1.0);
+        onEditTake (takeFile, sectionInfo[(size_t) c].first, lyrics.getText(), -1.0, {}); // (your own take)
     };
     recordTake.setTooltip ("Plays the section with a one-bar count-in and records your mic until it ends (in the Loopwright app; in a DAW, record there and drop it here)");
     useTake.setTooltip ("A recording of you over this section: from its first bar, or a bounce from bar 1 (it's cut to the section). You can also drop it on this page.");
@@ -640,7 +640,10 @@ void VoicePage::resized()
                         const int c = section.getSelectedItemIndex();
                         if (sec < 0 && c >= 0 && c < (int) sectionInfo.size()) sec = sectionInfo[(size_t) c].first;
                         if (sec < 0) return;
-                        onEditTake (nr->vocalFile, sec, lyrics.getText(), 0.0); // (a version starts at bar 1)
+                        // (the voice it was sung in: an unlicensed one keeps its tag on every phrase you edit)
+                        auto sungIn = proc.voiceClient.voiceOf (nr->jobId);
+                        if (sungIn.isEmpty()) sungIn = voice.getText();
+                        onEditTake (nr->vocalFile, sec, lyrics.getText(), 0.0, sungIn); // (a version starts at bar 1)
                     };
                     nr->toTrack.onClick = [this, nr]
                     {
