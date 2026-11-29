@@ -1,5 +1,7 @@
 # Installing Loopwright
 
+The full guide is **Loopwright Manual.pdf**, and the license agreement is **Loopwright License.pdf**, both in this folder.
+
 ## Mac (easiest): the installer
 Open **Loopwright.pkg** and click through. It puts the VST3, Audio Unit and CLAP plugins and the
 Loopwright app in the right folders, and removes the old Live Planet plugins.

@@ -195,6 +195,8 @@ jobs:
           fi
           rm -f Loopwright/Windows/INSTALL.md "Loopwright/Windows/Plugins (install by hand)/INSTALL.md" "Loopwright/Mac/Plugins (install by hand)/INSTALL.md"
           cp INSTALL.md Loopwright/INSTALL.md
+          # the manual and the license agreement (made from docs/manual/*.html)
+          cp "docs/manual/Loopwright Manual.pdf" "docs/manual/Loopwright License.pdf" Loopwright/
           cp THIRD_PARTY_NOTICES.md Loopwright/ 2>/dev/null || true
           zip -q -r -y Loopwright.zip Loopwright
           ls -la Loopwright.zip

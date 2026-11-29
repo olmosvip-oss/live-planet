@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loopwright Manual</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=block">
+<style>
+  @page { size: Letter; margin: 0; }
+  :root { --ink: #16141c; --dim: #5e5a6b; --line: #e6e3ee; --purple: #7c5cf6; --purple-d: #5b3fd1; --soft: #f4f1ff; --bg: #ffffff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: 'Space Grotesk', Helvetica, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 8.5in; height: 11in; overflow: hidden; padding: 0.75in 0.8in 0.7in; position: relative; page-break-after: always; break-after: page; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .foot { position: absolute; bottom: 0.4in; left: 0.8in; right: 0.8in; display: flex; justify-content: space-between; font-family: 'Space Mono', monospace; font-size: 8.5pt; letter-spacing: 0.14em; color: #9a96a8; text-transform: uppercase; }
+  h1 { font-size: 27pt; line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 6pt; font-weight: 700; }
+  h2 { font-size: 14pt; letter-spacing: -0.01em; margin: 14pt 0 5pt; font-weight: 700; }
+  h3 { font-size: 11.5pt; margin: 14pt 0 4pt; font-weight: 700; }
+  p, li, td { font-size: 9.8pt; line-height: 1.45; }
+  p { margin: 0 0 8pt; }
+  ul, ol { margin: 0 0 8pt; padding-left: 16pt; }
+  li { margin: 0 0 3pt; }
+  .kicker { font-family: 'Space Mono', monospace; font-size: 9pt; letter-spacing: 0.3em; color: var(--purple); text-transform: uppercase; margin-bottom: 10pt; }
+  .lead { font-size: 11.5pt; color: var(--dim); line-height: 1.45; margin-bottom: 14pt; }
+  .shot { width: auto; max-width: 100%; max-height: 3.25in; margin-left: auto !important; margin-right: auto !important; border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(40, 20, 120, 0.14); margin: 6pt 0 12pt; display: block; }
+  .note { background: var(--soft); border-left: 3px solid var(--purple); border-radius: 6px; padding: 9pt 12pt; margin: 8pt 0 12pt; font-size: 10pt; }
+  .note b { color: var(--purple-d); }
+  b, strong { font-weight: 600; }
+  .ui { font-weight: 600; color: var(--purple-d); }
+  .key { font-family: 'Space Mono', monospace; font-size: 9pt; background: #efedf5; border: 1px solid #dcd8e6; border-radius: 4px; padding: 0 4pt; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 12pt; }
+  th { text-align: left; font-family: 'Space Mono', monospace; font-size: 8.5pt; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); font-weight: 400; border-bottom: 1px solid var(--line); padding: 5pt 6pt; }
+  td { border-bottom: 1px solid var(--line); padding: 4.5pt 6pt; vertical-align: top; }
+  td:first-child { font-weight: 600; white-space: nowrap; padding-right: 12pt; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16pt; }
+  /* the cover */
+  .cover { background: radial-gradient(ellipse 80% 50% at 75% 70%, #2c1680 0%, #160b45 40%, #08070d 80%); color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 0.9in 0.8in; }
+  .cover .brand { display: flex; align-items: center; gap: 10pt; font-size: 15pt; font-weight: 700; font-style: italic; letter-spacing: -0.02em; }
+  .cover .brand .star { color: var(--purple); font-style: normal; }
+  .cover h1 { font-size: 58pt; letter-spacing: -0.045em; line-height: 0.98; margin: 0; }
+  .cover .sub { color: #b9b2d6; font-size: 15pt; margin-top: 14pt; max-width: 5.6in; line-height: 1.4; }
+  .cover .pill { display: inline-block; margin-top: 22pt; border: 1.5px solid #6a4bd0; border-radius: 99px; padding: 6pt 14pt; font-family: 'Space Mono', monospace; font-size: 9.5pt; letter-spacing: 0.25em; color: #cdbfff; }
+  .cover img { width: 100%; border-radius: 12px; border: 3px solid var(--purple); box-shadow: 0 30px 80px rgba(0,0,0,0.6), 0 0 60px rgba(124,92,246,0.35); transform: perspective(1400px) rotateX(8deg) rotateY(-7deg) rotateZ(2deg); }
+  .cover .foot { color: #8d87a8; }
+  .toc li { font-size: 11.5pt; margin-bottom: 6pt; list-style: none; display: flex; justify-content: space-between; border-bottom: 1px dotted #d9d5e3; padding-bottom: 4pt; }
+  .toc { padding-left: 0; }
+  .toc span:last-child { font-family: 'Space Mono', monospace; color: var(--dim); font-size: 10pt; }
+</style>
+</head>
+<body>
+
+<!-- 1 · cover -->
+<section class="page cover">
+  <div class="brand"><span class="star">✦</span> LOOPWRIGHT</div>
+  <div>
+    <h1>The<br>Loopwright<br>Manual</h1>
+    <div class="sub">Your samples, finished songs. Write a full song from your own sound library, change every part of it, and sing it, all inside your DAW.</div>
+    <div class="pill">VST3 · AU · CLAP · STANDALONE</div>
+  </div>
+  <img src="img/studio.jpg" alt="">
+  <div class="foot"><span>loop-wright.com</span><span>support@loop-wright.com</span></div>
+</section>
+
+<!-- 2 · contents -->
+<section class="page">
+  <div class="kicker">Contents</div>
+  <h1>What's inside</h1>
+  <ul class="toc">
+    <li><span>1. Welcome</span><span>3</span></li>
+    <li><span>2. Install and activate</span><span>3</span></li>
+    <li><span>3. Write: your first song</span><span>4</span></li>
+    <li><span>4. Studio: arrange and mix</span><span>5</span></li>
+    <li><span>5. Editing a track: drums, notes and samples</span><span>6</span></li>
+    <li><span>6. Effects, the master and the limiter</span><span>7</span></li>
+    <li><span>7. Vocals: your vocals, stacks and choirs</span><span>8</span></li>
+    <li><span>8. Draw &amp; sing</span><span>9</span></li>
+    <li><span>9. Create with AI and voices</span><span>10</span></li>
+    <li><span>10. Grains</span><span>11</span></li>
+    <li><span>11. Sound: the instruments</span><span>11</span></li>
+    <li><span>12. Getting it into your DAW</span><span>12</span></li>
+    <li><span>13. Shortcuts</span><span>13</span></li>
+    <li><span>14. Troubleshooting and support</span><span>13</span></li>
+  </ul>
+  <div class="note"><b>Tip:</b> almost everything in Loopwright has a tooltip. Hover over a button or knob to see what it does, and click any <span class="ui">?</span> for a short explanation.</div>
+  <div class="foot"><span>Loopwright manual</span><span>2</span></div>
+</section>
+
+<!-- 3 · welcome + install -->
+<section class="page">
+  <div class="kicker">1 · Welcome</div>
+  <h1>Welcome to Loopwright</h1>
+  <p class="lead">Drop in a song you love, or just describe one. Loopwright writes a complete, produced song from your own samples, in your project's key and tempo, and lets you change every part of it.</p>
+  <p>It learns the <b>feel</b> of a reference (tempo, key, structure, energy, tone), never its melody or audio, so what you make is yours. Everything runs on your computer: no internet is needed to write songs, and nothing is uploaded.</p>
+  <p>Loopwright has five pages, along the top: <span class="ui">Write</span>, <span class="ui">Studio</span>, <span class="ui">Vocals</span>, <span class="ui">Grains</span> and <span class="ui">Sound</span>.</p>
+
+  <div class="kicker" style="margin-top:20pt">2 · Install and activate</div>
+  <h2>Installing</h2>
+  <ul>
+    <li><b>Mac:</b> open <b>Loopwright.pkg</b> in the Mac folder and click through. It installs the VST3, Audio Unit and CLAP plugins and the Loopwright app. It's signed and notarized by Apple.</li>
+    <li><b>Windows:</b> open <b>Loopwright-Setup.exe</b> in the Windows folder. If Windows shows "Windows protected your PC", click <b>More info</b>, then <b>Run anyway</b>. It installs the VST3 and CLAP plugins and the app.</li>
+    <li><b>By hand:</b> the plugins are also in the download on their own. See <b>INSTALL.md</b> for the folders.</li>
+  </ul>
+  <p>Then rescan plugins in your DAW. Loopwright is an <b>instrument</b>: put it on an instrument or MIDI track.</p>
+  <table>
+    <tr><th>DAW</th><th>Where to find it</th></tr>
+    <tr><td>Ableton Live</td><td>Plug-ins &gt; Loopwright (to rescan: Settings &gt; Plug-Ins, hold Option and click Rescan)</td></tr>
+    <tr><td>Logic Pro</td><td>Software Instrument track &gt; AU Instruments &gt; Loopwright</td></tr>
+    <tr><td>FL Studio</td><td>Options &gt; Manage plugins &gt; Find installed plugins, then add it from the Channel Rack's +</td></tr>
+    <tr><td>Bitwig, Reaper</td><td>Use the CLAP or VST3 version</td></tr>
+  </table>
+  <p style="color:var(--dim);font-size:9.5pt">Pro Tools (AAX) isn't supported yet. You can also use the standalone <b>Loopwright</b> app without a DAW.</p>
+
+  <h2>The free trial and your license</h2>
+  <ul>
+    <li>The first <b>7 days</b> are a free trial with everything on. After that, writing new songs needs a license code.</li>
+    <li>To activate, click the license button in the plugin, paste your code (it starts with <span class="key">LW1-</span>) and press Activate. It checks with loop-wright.com once; after that it works offline.</li>
+    <li>A license works on <b>2 computers</b>. To move it, open the license window and choose <span class="ui">Deactivate this computer</span>, or remove the computer at <b>loop-wright.com/account</b>. A computer you remove there stops working the next time it's online.</li>
+  </ul>
+  <div class="foot"><span>Loopwright manual</span><span>3</span></div>
+</section>
+
+<!-- 4 · write -->
+<section class="page">
+  <div class="kicker">3 · Write</div>
+  <h1>Write your first song</h1>
+  <img class="shot" src="img/write.jpg" alt="The Write page">
+  <ol>
+    <li><b>Drop a song you love</b> on the big panel, or <b>describe it</b> in the box: "dark trap in F minor with piano and flute". You can do both.</li>
+    <li>Pick a <b>style</b> for the drums and groove: Auto, Dusty, Boom bap, Trap, House, Brushes or Electronic.</li>
+    <li>Press <span class="ui">Write a song</span>. It takes a minute or two. The new song's sections appear under <b>Your song</b>.</li>
+    <li>Press <span class="ui">▶</span> to hear it. The song plays along with your DAW, in your project's tempo.</li>
+  </ol>
+  <h3>Settings</h3>
+  <table>
+    <tr><td>Key</td><td>Auto, or pick a key and Major / Minor.</td></tr>
+    <tr><td>Follow my DAW's tempo</td><td>On: written at your project's tempo, so everything lines up when you drag it in.</td></tr>
+    <tr><td>Sounds</td><td><b>My samples</b> (only your library), <b>Mine + built-in</b>, or <b>Built-in</b>. <span class="ui">Scan</span>, <span class="ui">Add folder</span> and <span class="ui">Sources</span> choose which sample folders it uses.</td></tr>
+    <tr><td>Play along with my DAW</td><td>The song plays in time when your DAW plays.</td></tr>
+    <tr><td>New key</td><td>Moves the song away from the reference's key.</td></tr>
+    <tr><td>Full song / Sketch / 3 takes</td><td>A whole song, a quick sketch, or three versions to choose from.</td></tr>
+  </table>
+  <h3>Changing the song's shape</h3>
+  <p><b>Right-click a section</b> to make it <b>hit harder</b>, turn it into a <b>breakdown</b>, or <b>build</b> into the next one. Add, duplicate or remove sections from the same menu (or with the buttons on the Write page). The song re-records itself a moment after you stop changing it.</p>
+  <div class="foot"><span>Loopwright manual</span><span>4</span></div>
+</section>
+
+<!-- 5 · studio -->
+<section class="page">
+  <div class="kicker">4 · Studio</div>
+  <h1>Arrange and mix</h1>
+  <p class="lead">The Studio shows the whole song like your DAW: every section across the top, every track below, and the master at the bottom.</p>
+  <img class="shot" src="img/loop.jpg" alt="The Studio">
+  <table>
+    <tr><td>Play / stop</td><td>The <span class="ui">▶</span> button or the <span class="key">Space</span> bar. Play starts from the marker; stop returns to it. Click the bar numbers to move the marker.</td></tr>
+    <tr><td>Loop</td><td>Drag along the strip at the top of the arrangement to loop those bars. Click the strip to switch the loop on or off.</td></tr>
+    <tr><td>Clips</td><td>Move, trim and split clips, with <span class="ui">Snap</span> on or off. Zoom with <span class="ui">−</span> <span class="ui">+</span> and <span class="ui">Fit</span>.</td></tr>
+    <tr><td>Tracks</td><td><b>M</b> mute, <b>S</b> solo, the lock, pan and volume. Scroll the list for more tracks; the three bars change track height.</td></tr>
+    <tr><td>Sections</td><td>Right-click a section for hit harder, breakdown, build, add, duplicate and remove.</td></tr>
+    <tr><td>AI layer</td><td>Pick sections, then the AI plays a new instrument over them (drums, bass, guitar, keys, strings…). Needs Loopwright Voice.</td></tr>
+    <tr><td>Master</td><td>The row under the tracks: the whole song goes through it. Click it for its effects (see chapter 6).</td></tr>
+    <tr><td>Feel</td><td>Shape the whole song at once: <b>Pump</b>, <b>Bright</b>, <b>Sparse</b> and <b>Punch</b>. Double-click one to undo it. <span class="ui">Auto mix</span> keeps the levels balanced.</td></tr>
+    <tr><td>Master loudness</td><td>The <b>Master</b> menu at the top masters the song to a loudness (in LUFS). <span class="ui">before / after</span> compares it with your mix.</td></tr>
+    <tr><td>Key</td><td>Change the song's key and scale.</td></tr>
+  </table>
+  <div class="foot"><span>Loopwright manual</span><span>5</span></div>
+</section>
+
+<!-- 6 · track editing -->
+<section class="page">
+  <div class="kicker">5 · Editing a track</div>
+  <h1>Drums, notes and samples</h1>
+  <p class="lead">Click a track to open it below the arrangement. Its tabs are <span class="ui">Sample</span>, <span class="ui">Effects</span> and <span class="ui">Grains</span>.</p>
+  <h3>The track</h3>
+  <ul>
+    <li><span class="ui">Swap sample</span> picks another sound from your library; <span class="ui">&lt;</span> <span class="ui">&gt;</span> go to the previous or next track.</li>
+    <li><b>Pitch</b> <span class="ui">−</span> <span class="ui">+</span> moves it in semitones.</li>
+    <li><span class="ui">more</span>: <b>Love it</b> (more like this in later songs), <b>Not this</b> (swap it now, and never pick it again) and <b>Reverse</b>.</li>
+  </ul>
+  <h3>The drum editor</h3>
+  <ul>
+    <li><b>Click</b> to add or erase a hit; <b>drag</b> to paint hits; <span class="key">Option</span> + scroll on a hit changes how hard it is.</li>
+    <li><span class="ui">play</span> loops the bars you picked. <span class="ui">rec</span> records as you play: keys <span class="key">Z X C</span> / <span class="key">A S D</span> / <span class="key">Q W E</span>, or a MIDI controller.</li>
+    <li><span class="ui">1/16</span> changes the grid (1/8, 1/16, 1/32 for hi-hat rolls). <span class="ui">feel</span> sets the swing: straight, half, as heard or more.</li>
+    <li><span class="ui">edit</span>: copy the bars to the rest of the section or to every chorus (or verse), clear them, undo, or make the editor bigger.</li>
+    <li><span class="ui">Drum pads</span> plays the kit on pads. Click a drum's name to give that one drum its own effects.</li>
+  </ul>
+  <h3>The note editor</h3>
+  <p>Played parts (an 808, a hook, a bass line) open as notes. Move, stretch and add notes, keep them <span class="ui">in key</span>, and use the same <span class="ui">edit</span> menu.</p>
+  <h3>Other tracks</h3>
+  <ul>
+    <li>A drum loop: <span class="ui">Slice into hits</span> turns it into a drum track you can edit.</li>
+    <li>A vocal: <span class="ui">Vocal chain</span>, <span class="ui">Auto-tune</span> or <span class="ui">Chop pads</span>.</li>
+  </ul>
+  <div class="foot"><span>Loopwright manual</span><span>6</span></div>
+</section>
+
+<!-- 7 · effects -->
+<section class="page">
+  <div class="kicker">6 · Effects</div>
+  <h1>Effects, the master and the limiter</h1>
+  <img class="shot" src="img/effects.jpg" alt="Effects on a track">
+  <p>Press <span class="ui">Effects</span> at the top of the Studio to open the browser. <b>Drag</b> an effect onto any track (or the master), or <b>double-click</b> it to add it to the open track. Each one shows up as a device with its own knobs. Switch it off with its round button, or take it out with <b>×</b>. When there are more than fit, scroll sideways or drag the bar underneath.</p>
+  <div class="two">
+    <div>
+      <h3>Channel strip</h3>
+      <ul>
+        <li><b>EQ:</b> low cut, mud, presence, air</li>
+        <li><b>Compressor:</b> amount, speed</li>
+        <li><b>Saturator:</b> drive, tone, mix</li>
+        <li><b>De-esser:</b> amount, where</li>
+        <li><b>Width:</b> width, focus</li>
+        <li><b>Delay:</b> mix, feedback, note, tone</li>
+        <li><b>Reverb:</b> mix, size, pre-delay, tone</li>
+        <li><b>Limiter:</b> gain, ceiling, release</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Colour</h3>
+      <ul>
+        <li><b>Warmth:</b> a softer top and gentle saturation</li>
+        <li><b>Tape:</b> wobble and a worn band</li>
+        <li><b>Chorus:</b> width and shimmer</li>
+        <li><b>Filter:</b> darker or thinner</li>
+        <li><b>Room:</b> a send to the song's reverb</li>
+        <li><b>Echo:</b> a send to the song's tempo delay</li>
+      </ul>
+    </div>
+  </div>
+  <h3>The master and its limiter</h3>
+  <p>Every song's master starts with the <b>Limiter</b>, with its ceiling at <b>−1 dB</b>, so the song never clips. It looks ahead to catch every peak before it happens, including the peaks between samples. Turn <b>Gain</b> up to make the song louder; the peaks still stop at the ceiling.</p>
+  <p>Each track also has <span class="ui">Bypass</span> (hear it without its effects), <span class="ui">FX: printed / dry</span> (whether dragging the track includes its effects), and <span class="ui">Drag track</span>. On the master it's <span class="ui">Drag the song</span>.</p>
+  <div class="foot"><span>Loopwright manual</span><span>7</span></div>
+</section>
+
+<!-- 8 · vocals -->
+<section class="page">
+  <div class="kicker">7 · Vocals</div>
+  <h1>Your vocals</h1>
+  <img class="shot" src="img/vocals.jpg" alt="Your vocals">
+  <p>The <span class="ui">Vocals</span> page lists every vocal in the song. For each one:</p>
+  <ul>
+    <li><span class="ui">Stack it…</span> makes a new track from it in a few seconds:
+      <ul>
+        <li><b>Double</b> (sung again, left and right)</li>
+        <li><b>Harmony</b> a third above or a fifth below, in key</li>
+        <li><b>Gospel choir</b>, <b>Kids' choir</b> or <b>Shout choir</b>: your notes and words sung back by many singers, low, middle and high</li>
+      </ul>
+    </li>
+    <li><span class="ui">Vocal chain</span>: EQ, compression, de-essing, saturation, width, delay and reverb. Press <b>Analyze</b> and it sets them up for this vocal.</li>
+    <li><span class="ui">Auto-tune</span>: the key, the retune speed and the notes it tunes to. <span class="ui">In Studio</span> opens the vocal's track.</li>
+  </ul>
+  <h3>Add a vocal</h3>
+  <ul>
+    <li><b>Draw &amp; sing:</b> draw the notes, type the words, hear them sung (chapter 8).</li>
+    <li><b>Create with AI:</b> sing it yourself and hear it in another voice (chapter 9).</li>
+    <li><b>Vocal chops:</b> chops from the vocals in your samples. <b>Chops from my vocal:</b> your recording chopped into a hook.</li>
+    <li><b>Auto-tune my vocal</b> (natural, keeps your slides) or <b>Hard-tune my vocal</b> (the snapped, robotic sound).</li>
+  </ul>
+  <div class="foot"><span>Loopwright manual</span><span>8</span></div>
+</section>
+
+<!-- 9 · draw & sing -->
+<section class="page">
+  <div class="kicker">8 · Draw &amp; sing</div>
+  <h1>Draw it. Type it. Hear it sung.</h1>
+  <img class="shot" src="img/draw-sing.jpg" alt="Draw and sing">
+  <ol>
+    <li>Pick the <b>voice</b> and the <b>section</b> on the right, and type <b>your words</b>.</li>
+    <li>Draw notes in the piano roll, or press <span class="ui">Start from a melody</span>, <span class="ui">record melody</span> (sing or hum it) or <span class="ui">Fill in my words</span>.</li>
+    <li>Press <span class="ui">Sing it now</span>. When you change notes later, only the notes you changed are sung again.</li>
+  </ol>
+  <h3>Edit like Flex Pitch</h3>
+  <ul>
+    <li>Move, stretch and split any word. Its real pitch is drawn inside the note.</li>
+    <li><span class="ui">straighten</span> (or <span class="key">T</span>) pulls an off-key note right onto its pitch. <span class="ui">hold word</span>, <span class="ui">vibrato</span> and <span class="ui">slide in</span> shape how it's sung; <span class="ui">oct −</span> <span class="ui">oct +</span> move it an octave.</li>
+    <li>Select several notes with a box (<span class="key">Shift</span> + drag). <span class="key">Option</span> + drag copies them; right-click for <b>Duplicate</b>.</li>
+    <li><span class="ui">sing as I draw</span> plays each note in the voice as you draw it; <span class="ui">guide tone with the song</span> plays your notes as a soft tone while the song plays.</li>
+  </ul>
+  <div class="note"><b>Your own recordings:</b> a take from Create with AI, or a finished AI version, can be opened here with <span class="ui">Edit in Draw &amp; sing</span>. Its lyrics land where they were sung.</div>
+  <div class="foot"><span>Loopwright manual</span><span>9</span></div>
+</section>
+
+<!-- 10 · create with AI -->
+<section class="page">
+  <div class="kicker">9 · Create with AI</div>
+  <h1>Your melody, another voice</h1>
+  <img class="shot" src="img/create.jpg" alt="Create with AI">
+  <ol>
+    <li>Type your <b>lyrics</b>, one line per phrase, and pick the section.</li>
+    <li>Drop in a <b>recording of you singing the melody</b> over that section (or record one), and listen to check it lines up.</li>
+    <li>Switch on <b>"This is my voice, or I have the singer's permission"</b>, then press <span class="ui">Create from my take</span>. It takes a few minutes.</li>
+    <li>Play the versions, then <span class="ui">add as track</span>, drag it into your DAW, or <span class="ui">edit in draw &amp; sing</span>.</li>
+  </ol>
+  <h3>Loopwright Voice</h3>
+  <p>The singing runs on your own computer in <b>Loopwright Voice</b>, a separate app from loop-wright.com. It needs a Mac with Apple Silicon (M1 or later), macOS 14 or later, 16 GB of memory and about 25 GB of free space.</p>
+  <h3>Voices and licenses</h3>
+  <ul>
+    <li><b>Your own voice:</b> add it from the voice picker with a short, dry recording of you singing.</li>
+    <li><b>Artist voices</b> (for example Jordan_Sing and Jordan_Rap) need that artist's voice license, bought at loop-wright.com. Without it, a spoken tag plays over every phrase.</li>
+    <li>Credit the artist as the license says (for example "Vocals: Jordan (Loopwright)"), and follow its terms for songs that use a lot of the voice.</li>
+  </ul>
+  <div class="note"><b>Only use a voice you have the right to use:</b> your own, or one whose singer has said yes.</div>
+  <div class="foot"><span>Loopwright manual</span><span>10</span></div>
+</section>
+
+<!-- 11 · grains + sound -->
+<section class="page">
+  <div class="kicker">10 · Grains</div>
+  <h1>Any sound, a whole instrument</h1>
+  <img class="shot" src="img/grains.jpg" alt="Grains">
+  <p>Load a sound with <span class="ui">Load sound</span>, take one <span class="ui">From your song</span>, or open the <span class="ui">Library</span>, and play it as a cloud of tiny grains.</p>
+  <ul>
+    <li>Play it from your keys <span class="key">A</span>–<span class="key">K</span> or a MIDI keyboard. Modes: <b>hold</b>, <b>step</b> and <b>keys</b>. <span class="ui">Hold note</span> keeps it sounding.</li>
+    <li>The knobs set how many grains there are, how long each is, where in the sound they come from, and how random they get. Shape each grain and filter the result on the right.</li>
+    <li><span class="ui">Add to song</span> puts it in the arrangement as a track.</li>
+  </ul>
+  <div class="kicker" style="margin-top:16pt">11 · Sound</div>
+  <h2 style="margin-top:0">The instruments</h2>
+  <p>The <span class="ui">Sound</span> page plays Loopwright's <b>17 built-in instruments</b> from your keys or MIDI, with knobs for mix, texture and space. Load your own sample as an instrument, use a one-shot, or chop your vocal into pads.</p>
+  <div class="foot"><span>Loopwright manual</span><span>11</span></div>
+</section>
+
+<!-- 12 · DAW -->
+<section class="page">
+  <div class="kicker">12 · Into your DAW</div>
+  <h1>Getting it into your DAW</h1>
+  <img class="shot" src="img/export.jpg" alt="Export">
+  <p>Everything you make is yours, ready to drag out:</p>
+  <table>
+    <tr><td>Drag MIDI</td><td>The song's played parts as MIDI.</td></tr>
+    <tr><td>Drag stems</td><td>Every track as its own audio file.</td></tr>
+    <tr><td>Drag mix</td><td>The whole song as you hear it now, with your edits (as <b>drag master</b> when a master is on).</td></tr>
+    <tr><td>Locators</td><td><b>Ableton Live Suite:</b> drag onto any track once; it sets the tempo and puts each section as a named locator. <b>FL Studio:</b> drag it in, and a project opens with the tempo and a marker at every section.</td></tr>
+    <tr><td>Folder</td><td>Opens the song's folder.</td></tr>
+    <tr><td>Export</td><td>The mix, the stems or everything, as files you choose (WAV and more).</td></tr>
+  </table>
+  <p>Save your DAW project and Loopwright remembers the song and its mix in any DAW. Songs are kept in <b>Music › Loopwright › Songs</b>.</p>
+  <div class="foot"><span>Loopwright manual</span><span>12</span></div>
+</section>
+
+<!-- 13 · shortcuts + troubleshooting -->
+<section class="page">
+  <div class="kicker">13 · Shortcuts</div>
+  <h1>Shortcuts</h1>
+  <table>
+    <tr><th>Keys</th><th>What they do</th></tr>
+    <tr><td><span class="key">Space</span></td><td>Play / stop the song (from the marker)</td></tr>
+    <tr><td><span class="key">Cmd</span> + <span class="key">Z</span></td><td>Undo (Draw &amp; sing, the drum and note editors)</td></tr>
+    <tr><td><span class="key">T</span></td><td>Straighten the picked notes (Draw &amp; sing)</td></tr>
+    <tr><td><span class="key">Z X C</span> · <span class="key">A S D</span> · <span class="key">Q W E</span></td><td>Play drums while recording in the drum editor</td></tr>
+    <tr><td><span class="key">A</span> – <span class="key">K</span></td><td>Play Grains and the instruments</td></tr>
+    <tr><td><span class="key">Shift</span> + drag</td><td>Pick several notes with a box</td></tr>
+    <tr><td><span class="key">Option</span> + drag</td><td>Copy notes; <span class="key">Option</span> + scroll on a hit changes how hard it is</td></tr>
+    <tr><td><span class="key">Cmd</span> + scroll / pinch</td><td>Zoom the editors</td></tr>
+    <tr><td>Right-click</td><td>A section or a note: more options</td></tr>
+    <tr><td>Double-click</td><td>A Feel slider: undo it. An effect in the browser: add it to the open track</td></tr>
+  </table>
+
+  <div class="kicker" style="margin-top:18pt">14 · Troubleshooting</div>
+  <h2 style="margin-top:0">If something's not right</h2>
+  <ul>
+    <li><b>Loopwright doesn't show up:</b> rescan plugins. In Logic: Logic Pro › Settings › Plug-in Manager › Reset &amp; Rescan Selection. In FL Studio, it's a generator, not an effect.</li>
+    <li><b>No sound in the standalone app:</b> check Options › Audio settings. "Audio input is muted to avoid a feedback loop" is normal with speakers.</li>
+    <li><b>"Already on 2 computers":</b> deactivate one in the license window, or remove it at loop-wright.com/account.</li>
+    <li><b>A voice has a spoken tag:</b> that artist's voice needs its license. Buy it at loop-wright.com, then sing again.</li>
+    <li><b>Create with AI or Draw &amp; sing won't start:</b> open Loopwright Voice and wait until it says it's ready.</li>
+  </ul>
+  <div class="note"><b>Need help?</b> Email <b>support@loop-wright.com</b>. More at <b>loop-wright.com/support</b>.</div>
+  <div class="foot"><span>Loopwright manual</span><span>13</span></div>
+</section>
+
+</body>
+</html>
