@@ -31,8 +31,16 @@ VocalsHub::VocalsHub (LivePlanetProcessor& p, const lp::ui::Theme*& theme) : pro
             if (fc.getResult().existsAsFile()) then (fc.getResult());
         });
     };
-    tiles[0]->onClick = [this] { if (onGoTab) onGoTab (1); };
-    tiles[1]->onClick = [this] { if (onGoTab) onGoTab (2); };
+    // Draw & sing and Create with AI sing with Loopwright Voice: without it, a click says what it is and where to get it
+    // (Draw & sing works without the helper too: you draw and hear the notes; Create with AI needs it)
+    tiles[0]->onClick = [this] { if (voiceAvailable && voiceAvailable()) { if (onGoTab) onGoTab (1); } else explainHelper(); };
+    tiles[1]->onClick = [this] { if (voiceAvailable && voiceAvailable() && proc.voiceClient.snapshot().connected) { if (onGoTab) onGoTab (2); } else explainHelper(); };
+    getHelperBtn.getProperties().set ("primary", true);
+    getHelperBtn.setTooltip ("Loopwright Voice's page at loop-wright.com: what it does, and the download");
+    getHelperBtn.onClick = [] { URL (helperPage()).launchInDefaultBrowser(); };
+    openHelperBtn.setTooltip ("Loopwright Voice is on this Mac: open it, and this page connects to it by itself");
+    openHelperBtn.onClick = [] { helperApp().startAsProcess(); };
+    for (auto* b : { &getHelperBtn, &openHelperBtn }) { b->setWantsKeyboardFocus (false); addChildComponent (*b); }
     tiles[2]->onClick = [this] { proc.songJob.editTrack (0, SongJob::EditOp::AddChops); };
     tiles[3]->onClick = [this, pick] { pick ("Your vocal: it becomes a chop hook for this song", [this] (const File& f) { proc.songJob.addChopHookFrom (f); }); };
     tiles[4]->onClick = [this, pick] { pick ("Your vocal: tuned to the song's key", [this] (const File& f) { proc.songJob.addTunedVocal (f, false); }); };
@@ -118,6 +126,41 @@ void HubTile::drawIcon (Graphics& g, Rectangle<float> r, int kind, Colour c)
 }
 
 VocalsHub::~VocalsHub() = default;
+
+// Loopwright Voice on this Mac (the app, when it's installed)
+File VocalsHub::helperApp()
+{
+    for (auto& d : { File ("/Applications"), File::getSpecialLocation (File::userHomeDirectory).getChildFile ("Applications") })
+        if (auto a = d.getChildFile ("Loopwright Voice.app"); a.exists()) return a;
+    return {};
+}
+
+// where to get it: the Voices page of the site the plugin is sold from
+String VocalsHub::helperPage()
+{
+    const auto buy = lp::license::buyUrl();
+    const String site = buy.isNotEmpty() ? URL (buy).getOrigin() : String ("https://loop-wright.com");
+    return site + "/voices#helper";
+}
+
+void VocalsHub::explainHelper()
+{
+    const bool here = lp::voice::helperCanRunHere(), installed = helperApp().exists();
+    const String text = ! here ? lp::voice::helperMissingShort ({}) + "\n\nEverything else in Loopwright works without it."
+                      : installed ? String ("Draw & sing and Create with AI sing with Loopwright Voice, which is on this Mac but isn't open. Open it, and this page connects to it by itself.")
+                                  : String ("Draw & sing and Create with AI sing your words with Loopwright Voice: a separate app that runs the singing on your own Mac "
+                                            "(Apple Silicon, M1 or later). Get it at loop-wright.com, open it once, and this page finds it by itself.");
+    auto opts = MessageBoxOptions().withIconType (MessageBoxIconType::NoIcon).withTitle ("This needs Loopwright Voice").withMessage (text)
+                    .withAssociatedComponent (this);
+    if (here && installed) opts = opts.withButton ("Open Loopwright Voice").withButton ("Cancel");
+    else if (here) opts = opts.withButton ("Get Loopwright Voice").withButton ("Cancel");
+    else opts = opts.withButton ("OK");
+    AlertWindow::showAsync (opts, [here, installed] (int r)
+    {
+        if (r != 1 || ! here) return;
+        if (installed) helperApp().startAsProcess(); else URL (helperPage()).launchInDefaultBrowser();
+    });
+}
 
 // a double, a harmony or a choir from one of the vocals: made in the background from its track, then added
 void VocalsHub::makeStack (int track, int kind)
@@ -295,7 +338,8 @@ void VocalsHub::refresh()
     key << (int) st.haveSong;
     if (key != shownKey) { shownKey = key; rebuild(); }
     const bool helper = voiceAvailable && voiceAvailable();
-    for (int i = 0; i < tiles.size(); ++i) tiles[i]->setEnabled (i < 2 ? helper && st.haveSong : st.haveSong && ! st.editing);
+    // (Draw & sing and Create with AI stay clickable without the helper: a click says where to get it)
+    for (int i = 0; i < tiles.size(); ++i) tiles[i]->setEnabled (i < 2 ? st.haveSong : st.haveSong && ! st.editing);
     // the voices (for the chip), from the voice helper
     if (helper)
     {
@@ -311,7 +355,14 @@ void VocalsHub::refresh()
         else if (const auto want = lp::setting ("voice", "").toString(); want.isNotEmpty() && want != voiceList.getText() && vs.contains (want))
             voiceList.setText (want, dontSendNotification); // (picked on another page)
     }
-    if (voiceChip.isVisible() != helper) { voiceChip.setVisible (helper); repaint(); }
+    // the helper running: its voices on the chip; not: how to get it (or open it, when it's on this Mac)
+    const bool running = helper && proc.voiceClient.snapshot().connected;
+    if (voiceChip.isVisible() != running) { voiceChip.setVisible (running); repaint(); }
+    {
+        const bool can = lp::voice::helperCanRunHere(), installed = can && helperApp().exists();
+        if (getHelperBtn.isVisible() != (! running && can && ! installed)) { getHelperBtn.setVisible (! running && can && ! installed); resized(); repaint(); }
+        if (openHelperBtn.isVisible() != (! running && installed)) { openHelperBtn.setVisible (! running && installed); resized(); repaint(); }
+    }
 }
 
 void VocalsHub::resized()
@@ -340,6 +391,10 @@ void VocalsHub::resized()
         auto v = voiceCard().reduced (20, 16);
         v.removeFromTop (34);
         voiceChip.setBounds (v.removeFromTop (60));
+        // (no helper: its button along the card's bottom)
+        auto row = voiceCard().reduced (20, 14).removeFromBottom (32);
+        getHelperBtn.setBounds (row.removeFromLeft (200));
+        openHelperBtn.setBounds (getHelperBtn.getBounds().withWidth (210));
     }
     auto a = sideCard().reduced (20, 16);
     a.removeFromTop (28);
@@ -396,12 +451,15 @@ void VocalsHub::paint (Graphics& g)
                     in.removeFromTop (20), Justification::centredLeft, true);
     }
     label (voiceCard(), "YOUR VOICE");
-    if (! voiceChip.isVisible())
+    if (! voiceChip.isVisible() && st.haveSong)
     {
         g.setFont (font (12.5f));
         g.setColour (t.inkDim);
-        g.drawFittedText ("Set up the voice helper (the ? at the top) to sing in your voice: Draw & sing and Create with AI.",
-                          voiceCard().reduced (20, 16).withTrimmedTop (30), Justification::topLeft, 3);
+        const bool installed = helperApp().exists();
+        const String why = ! lp::voice::helperCanRunHere() ? lp::voice::helperMissingShort ({}) + " Everything else works without it."
+                         : installed ? String ("Loopwright Voice is on this Mac but isn't open. Open it to sing with Draw & sing and Create with AI.")
+                                     : String ("Draw & sing and Create with AI need Loopwright Voice, a separate app that sings on your Mac.");
+        g.drawFittedText (why, voiceCard().reduced (20, 16).withTrimmedTop (30).withTrimmedBottom (40), Justification::topLeft, 2);
     }
     label (sideCard(), "ADD A VOCAL");
     if (st.haveSong && rows.empty())

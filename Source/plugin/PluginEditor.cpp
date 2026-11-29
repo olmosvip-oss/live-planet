@@ -2527,7 +2527,9 @@ Rectangle<int> LivePlanetEditor::tabBounds (int i) const
 // the experimental Voice page: off unless switched on (Settings), or LP_VOICE=1 for testing
 bool LivePlanetEditor::voiceOn() const
 {
-    return (bool) lp::setting ("voiceLab", false) || std::getenv ("LP_VOICE") != nullptr;
+    // (Loopwright Voice is out: on a Mac that can run it, its pages are on; they say how to get or open it when it isn't
+    // running. The old "Voice page (experimental)" switch still turns them on anywhere.)
+    return lp::voice::helperCanRunHere() || (bool) lp::setting ("voiceLab", false) || std::getenv ("LP_VOICE") != nullptr;
 }
 
 void LivePlanetEditor::setPage (int p)

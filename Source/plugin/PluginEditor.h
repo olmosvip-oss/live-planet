@@ -1372,6 +1372,11 @@ private:
     juce::ComboBox voiceList;           // (hidden: the voices, for the chip)
     juce::StringArray shownVoices;
     lp::ai::VoiceChip voiceChip { proc, th, voiceList };
+    // no voice helper yet: what it is, and where to get it (or open it, when it's installed but not running)
+    juce::TextButton getHelperBtn { "Get Loopwright Voice" }, openHelperBtn { "Open Loopwright Voice" };
+    static juce::File helperApp();
+    static juce::String helperPage();
+    void explainHelper();
     // each vocal's loudness along the song (read in the background), for its card
     struct Waves { std::mutex lock; std::map<juce::String, std::vector<float>> done; std::set<juce::String> pending; };
     std::shared_ptr<Waves> waves = std::make_shared<Waves>();

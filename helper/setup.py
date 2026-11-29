@@ -125,7 +125,7 @@ def make_env(name, venv, reqs):
     want = digest(reqs)
     if state().get(key) == want and (venv / "bin/python").exists():
         return
-    say(f"Installing {name}", "Python packages, about 3 GB the first time. This takes a few minutes.")
+    say("Installing the voice engine", "About 3 GB the first time. This takes a few minutes.")
     if venv.exists():
         shutil.rmtree(venv)
     run([UV, "venv", "--python", PY, str(venv)])
@@ -143,7 +143,8 @@ def download_models():
             before += gb
             continue
         target = ROOT / sub if sub else None
-        say(f"Downloading: {label}", f"{repo}, about {gb:.1f} GB")
+        # (the page says what's happening, not which models: just the part it's on)
+        say("Downloading the singing models", f"Part {MODELS.index((label, repo, sub, allow, gb)) + 1} of {len(MODELS)}. This takes a while the first time.")
         code = (
             "import sys, json\n"
             "from huggingface_hub import snapshot_download\n"
@@ -224,7 +225,7 @@ async function poll(){try{const r=await fetch('/status');const s=await r.json();
 document.getElementById('s').textContent=s.step;document.getElementById('d').textContent=s.detail;
 const b=document.getElementById('b');b.style.display=s.progress==null?'none':'block';
 document.getElementById('p').style.width=((s.progress||0)*100)+'%';
-document.getElementById('h').textContent=s.steps.length?'Done: '+s.steps.join(' \\u00b7 '):'';
+document.getElementById('h').textContent='';
 document.getElementById('e').textContent=s.error?s.error+'\\n\\nOpen Loopwright Voice again to retry: it picks up where it stopped.':'';
 if(!s.done&&!s.error)setTimeout(poll,1000)}catch(e){setTimeout(poll,2000)}}poll()
 </script></body></html>"""
