@@ -5,7 +5,7 @@ from scipy.signal import resample_poly, fftconvolve, firwin2
 sr=48000; L=int(14.5*sr); R='/Users/user/Music/Loopwright/My Voices/'
 #        voice           pan    dB
 PLACE=[('Normal',        0.0,  0.0), ('Nasal',  -0.55, 0.0), ('Tunnel', 0.55, 0.0), ('Falsetto', -0.9, -2.0),
-       ('Head',          0.9, -2.0), ('High Chipmunk', 0.3, -3.0), ('Low', -0.25, 0.0), ('Low Tunnel', 0.25, 0.0)]
+       ('Head',          0.9, -2.0), ('High Chipmunk', 0.3, -3.0), ('Low', -0.25, 0.0), ('Low Tunnel', 0.25, 0.0), ('Kid', -0.3, -2.0)]
 def ltas(y,s,N=4096):
   P=0
   for i in range(0,len(y)-N,N//2):
