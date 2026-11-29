@@ -260,9 +260,11 @@ inline std::vector<Voice> voicesFor (Kind k)
     //  steps cents formant delay  pan  gain  semis wander wobble drive
     switch (k)
     {
-        case Kind::Double:     return { { 0, -9.0f, 1.0f, 22.0f, -0.75f, -3.0f }, { 0, 8.0f, 1.0f, 34.0f, 0.75f, -3.0f } };
-        case Kind::ThirdAbove: return { { 2, 0.0f, 1.0f, 12.0f, -0.35f, -4.0f }, { 2, 7.0f, 1.0f, 28.0f, 0.35f, -6.0f } };
-        case Kind::FifthBelow: return { { -4, 0.0f, 1.0f, 14.0f, 0.35f, -4.0f }, { -4, -6.0f, 1.0f, 30.0f, -0.35f, -6.0f } };
+        // doubles and harmonies: each one its own take, like the choir's singers (its own timing on every note,
+        // vibrato, scoops, tone and breath), kept tight (a double sits right on the lead, about 10 ms either way)
+        case Kind::Double:     return { { 0, -9.0f, 0.99f, 14.0f, -0.75f, -3.0f, 0.0f, 6.0f, 0.7f }, { 0, 8.0f, 1.01f, 20.0f, 0.75f, -3.0f, 0.0f, 6.0f, 0.7f } };
+        case Kind::ThirdAbove: return { { 2, 0.0f, 1.0f, 10.0f, -0.35f, -4.0f, 0.0f, 6.0f, 0.7f }, { 2, 7.0f, 1.02f, 18.0f, 0.35f, -6.0f, 0.0f, 7.0f, 0.75f } };
+        case Kind::FifthBelow: return { { -4, 0.0f, 1.0f, 10.0f, 0.35f, -4.0f, 0.0f, 6.0f, 0.7f }, { -4, -6.0f, 0.98f, 18.0f, -0.35f, -6.0f, 0.0f, 7.0f, 0.75f } };
         // gospel: many different singers on the line's own notes, spread wide, with a bright layer an octave up
         // and only a hint of the octave below
         case Kind::Choir:      return { { 0, -8.0f, 0.90f, 18.0f, -1.0f,  -8.0f,   0.0f, 14.0f, 0.8f },

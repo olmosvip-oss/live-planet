@@ -140,7 +140,8 @@ struct DrawSing::Voiced
         const double sr = StudioPlayer::fileRate, spb = 60.0 / bpm;
         const float semis = (float) (n.pitch - s->pitch);
         const double ratio = jlimit (0.25, 4.0, n.len / jmax (0.05, s->len));
-        const String key = String (semis) + ":" + String (ratio, 4) + ":" + String (n.ringMs, 0) + ":" + String (n.straighten, 2);
+        const String key = String (semis) + ":" + String (ratio, 4) + ":" + String (n.ringMs, 0) + ":" + String (n.straighten, 2)
+                         + ":" + String (n.fineCents, 1) + ":" + String (n.driftIn, 2) + ":" + String (n.driftOut, 2) + ":" + String (n.vibAmt, 2) + ":" + String (n.formant, 2);
         {
             const std::lock_guard<std::mutex> l (lock);
             if (auto it = cache.find (n.id); it != cache.end() && it->second.key == key) return it->second.audio;
@@ -149,7 +150,7 @@ struct DrawSing::Voiced
         const double ctx = 0.2;
         const int a0 = (int) (s->beat * spb * sr), a1 = (int) ((s->beat + s->len) * spb * sr);
         // a note you haven't changed: its word exactly as it was sung, where it was sung (nothing re-done to it)
-        if (asSung (n) && n.straighten <= 0.0f)
+        if (asSung (n) && n.straighten <= 0.0f && ! n.shaped())
         {
             const int fi = (int) (0.006 * sr), from = jmax (0, a0 - fi), to = jmin (N, a1 + (int) (0.006 * sr));
             if (to - from < 64) return nullptr;
@@ -184,26 +185,41 @@ struct DrawSing::Voiced
         const int inLen = ce - cs, outLen = jmax (1, (int) std::round (inLen * ratio));
         AudioBuffer<float> in (2, inLen), out (2, outLen);
         for (int ch = 0; ch < 2; ++ch) in.copyFrom (ch, 0, *take, jmin (ch, take->getNumChannels() - 1), cs, inLen);
-        if (n.straighten > 0.0f && ! pitchTrack.empty())
+        const bool reshape = n.straighten > 0.0f || std::abs (n.driftIn) > 0.005f || std::abs (n.driftOut) > 0.005f || std::abs (n.vibAmt) > 0.005f;
+        if (reshape && ! pitchTrack.empty())
         {
-            // straightened: each moment of the note pulled from the pitch it was sung at onto the note's own pitch
-            // (its drift and wobble taken out, as far as asked), formants kept; it eases in and out at its edges
+            // the note's pitch, re-shaped moment by moment (formants kept, easing in and out at its edges): how it was
+            // sung, split into its slow drift (its average over 150 ms) and its quick wobble (the vibrato). The drift is
+            // scaled at the start (drift in) and the end (drift out), the vibrato by its own amount, and straighten
+            // pulls what's left onto the note's pitch, like Flex Pitch's handles
             const int hop = jmax (64, (int) (sr / 200.0));
-            std::vector<float> corr;
-            float cv = 0.0f;
-            bool first = true;
+            std::vector<double> dev;   // how far from the note, each moment (NaN: not singing it)
+            std::vector<double> u;     // where in the note (0 its start .. 1 its end)
             for (int pos = 0; pos < inLen; pos += hop)
             {
                 const int at = cs + pos, f = at / hop;
                 const double m = f >= 0 && f < (int) pitchTrack.size() ? pitchTrack[(size_t) f] : 0.0;
                 const bool inside = at >= a0 - hop && at <= a1 + hop && m > 0.0 && std::abs (m - s->pitch) < 3.0;
-                if (inside)
-                {
-                    const float want = (float) ((s->pitch - m) * n.straighten);
-                    cv = first ? want : cv + (want - cv) * 0.5f;
-                    first = false;
-                }
-                else cv *= 0.8f;
+                dev.push_back (inside ? m - s->pitch : std::nan (""));
+                u.push_back (jlimit (0.0, 1.0, (double) (at - a0) / (double) jmax (1, a1 - a0)));
+            }
+            std::vector<float> corr;
+            float cv = 0.0f;
+            bool first = true;
+            const int W = 15; // (±75 ms)
+            for (int k = 0; k < (int) dev.size(); ++k)
+            {
+                if (std::isnan (dev[(size_t) k])) { cv *= 0.8f; corr.push_back (cv); continue; }
+                double sum = 0.0; int cnt = 0;
+                for (int j = jmax (0, k - W); j <= jmin ((int) dev.size() - 1, k + W); ++j)
+                    if (! std::isnan (dev[(size_t) j])) { sum += dev[(size_t) j]; ++cnt; }
+                const double slow = cnt > 0 ? sum / cnt : 0.0, fast = dev[(size_t) k] - slow;
+                const double uu = u[(size_t) k];
+                const double driftK = 1.0 + n.driftIn * std::max (0.0, 1.0 - 2.0 * uu) + n.driftOut * std::max (0.0, 2.0 * uu - 1.0);
+                const double shaped = (slow * driftK + fast * (1.0 + n.vibAmt)) * (1.0 - n.straighten);
+                const float want = (float) (shaped - dev[(size_t) k]);
+                cv = first ? want : cv + (want - cv) * 0.5f;
+                first = false;
                 corr.push_back (cv);
             }
             signalsmith::stretch::SignalsmithStretch<float> ps;
@@ -225,12 +241,13 @@ struct DrawSing::Voiced
             for (int ch = 0; ch < 2; ++ch) in.copyFrom (ch, 0, dst, ch, lat, inLen);
         }
         bool done = false;
-        if (std::abs (semis) > 0.001f || std::abs (ratio - 1.0) > 0.001)
+        // fine pitch (cents) on the whole note, and its formants (semitones: brighter or darker, the pitch kept)
+        if (std::abs (semis) > 0.001f || std::abs (ratio - 1.0) > 0.001 || std::abs (n.fineCents) > 0.05f || std::abs (n.formant) > 0.02f)
         {
             signalsmith::stretch::SignalsmithStretch<float> st;
             st.presetDefault (2, (float) sr);
-            st.setTransposeSemitones (semis, (float) (8000.0 / sr));
-            st.setFormantFactor (1.0f, true);
+            st.setTransposeSemitones (semis + n.fineCents * 0.01f, (float) (8000.0 / sr));
+            st.setFormantFactor (std::pow (2.0f, n.formant / 12.0f), true);
             done = st.exact (in.getArrayOfReadPointers(), inLen, out.getArrayOfWritePointers(), outLen);
         }
         if (! done) // (unchanged, or too short to stretch: as sung)
@@ -364,7 +381,8 @@ String DrawSing::noteKey() const
     String k;
     k << section.getSelectedItemIndex() << ":" << voice.getText() << ":";
     for (auto& n : notes) k << n.beat << "," << n.len << "," << n.pitch << "," << n.word << "," << (int) n.slur << "," << n.vibrato << "," << (int) n.slide
-                             << "," << n.gainDb << "," << n.ringMs << "," << n.straighten << ";";
+                             << "," << n.gainDb << "," << n.ringMs << "," << n.straighten
+                             << "," << n.fineCents << "," << n.driftIn << "," << n.driftOut << "," << n.vibAmt << "," << n.formant << ";";
     return k;
 }
 
@@ -747,6 +765,61 @@ void DrawSing::showTools()
     lit (slideBtn, has && notes[(size_t) selectedNote].slide);
     lit (straightBtn, has && notes[(size_t) selectedNote].straighten > 0.0f);
 }
+// ---- the picked note's handles, like Flex Pitch: six dots around it, dragged up or down (double-click: back to as sung)
+static float& handleValue (lp::song::lyricmelody::Note& n, int k)
+{
+    switch (k) { case 0: return n.driftIn; case 1: return n.fineCents; case 2: return n.driftOut; case 3: return n.gainDb; case 4: return n.vibAmt; default: return n.formant; }
+}
+static void handleRange (int k, float& lo, float& hi, float& perPx)
+{
+    switch (k)
+    {
+        case 1: lo = -50.0f; hi = 50.0f; perPx = 0.5f; return;   // fine pitch: cents
+        case 3: lo = -24.0f; hi = 12.0f; perPx = 0.1f; return;   // gain: dB
+        case 5: lo = -6.0f; hi = 6.0f; perPx = 0.05f; return;    // formant: semitones
+        default: lo = -1.0f; hi = 1.0f; perPx = 0.01f; return;   // drift in / out, vibrato
+    }
+}
+
+Rectangle<float> DrawSing::handleRect (int k) const
+{
+    if (selectedNote < 0 || selectedNote >= (int) notes.size() || ! isVoiced (notes[(size_t) selectedNote])) return {};
+    const auto r = noteRect (notes[(size_t) selectedNote]);
+    if (r.getWidth() < 24.0f) return {};
+    const float x = k % 3 == 0 ? r.getX() + 4.0f : k % 3 == 1 ? r.getCentreX() : r.getRight() - 4.0f;
+    const float y = k < 3 ? r.getY() - 7.0f : r.getBottom() + 7.0f;
+    return Rectangle<float> (11.0f, 11.0f).withCentre ({ x, y });
+}
+
+int DrawSing::handleAt (Point<float> p) const
+{
+    for (int k = 0; k < 6; ++k) if (handleRect (k).expanded (3.0f).contains (p)) return k;
+    return -1;
+}
+
+String DrawSing::handleText (int k) const
+{
+    if (selectedNote < 0 || selectedNote >= (int) notes.size()) return {};
+    auto n = notes[(size_t) selectedNote];
+    const float v = handleValue (n, k);
+    switch (k)
+    {
+        case 0: return "Pitch Drift (in) " + String (v, 2);
+        case 1: return "Fine Pitch " + String (roundToInt (v)) + " cents";
+        case 2: return "Pitch Drift (out) " + String (v, 2);
+        case 3: return "Gain " + String (v, 1) + " dB";
+        case 4: return "Vibrato " + String (roundToInt ((1.0f + v) * 100.0f)) + "%";
+        default: return "Formant " + String (v > 0.0f ? "+" : "") + String (v, 1);
+    }
+}
+
+void DrawSing::mouseMove (const MouseEvent& e)
+{
+    const int h = handleAt (e.position);
+    if (h != handleHover) { handleHover = h; repaint(); }
+    setMouseCursor (h >= 0 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+}
+
 Rectangle<float> DrawSing::noteRect (const Note& n) const { return { xOf (n.beat), yOf (n.pitch) + 1.0f, std::max (4.0f, xOf (n.beat + n.len) - xOf (n.beat)), rowH() - 2.0f }; }
 
 int DrawSing::noteAt (Point<float> p) const
@@ -767,6 +840,32 @@ void DrawSing::mouseDown (const MouseEvent& e)
     {
         draggingMarker = true;
         setMarker (e);
+        return;
+    }
+    if (const int h = handleAt (e.position); h >= 0)
+    {
+        // a handle: double-click puts it back as sung; a drag changes it on every picked sung note
+        auto picked = selection();
+        if (picked.empty()) picked.insert (notes[(size_t) selectedNote].id);
+        if (e.getNumberOfClicks() > 1)
+        {
+            for (auto& m : notes) if (picked.count (m.id) != 0) handleValue (m, h) = 0.0f;
+            handleDrag = -1;
+            showTools();
+            repaint();
+            return;
+        }
+        handleDrag = h;
+        handleY0 = e.position.y;
+        handleFrom.clear();
+        for (auto& m : notes)
+            if (picked.count (m.id) != 0 && isVoiced (m))
+            {
+                std::array<float, 6> vals {};
+                for (int k = 0; k < 6; ++k) vals[(size_t) k] = handleValue (m, k);
+                handleFrom[m.id] = vals;
+            }
+        repaint();
         return;
     }
     if (! roll().withTrimmedLeft (44.0f).contains (e.position)) return;
@@ -964,6 +1063,17 @@ void DrawSing::setMarker (const MouseEvent& e)
 void DrawSing::mouseDrag (const MouseEvent& e)
 {
     if (draggingMarker) { setMarker (e); return; }
+    if (handleDrag >= 0)
+    {
+        float lo, hi, perPx;
+        handleRange (handleDrag, lo, hi, perPx);
+        const float delta = (handleY0 - e.position.y) * perPx * (e.mods.isShiftDown() ? 0.2f : 1.0f); // (shift: finer)
+        for (auto& m : notes)
+            if (auto f = handleFrom.find (m.id); f != handleFrom.end())
+                handleValue (m, handleDrag) = jlimit (lo, hi, f->second[(size_t) handleDrag] + delta);
+        repaint();
+        return;
+    }
     if (boxing)
     {
         boxTo = e.position;
@@ -1011,6 +1121,15 @@ void DrawSing::mouseDrag (const MouseEvent& e)
 void DrawSing::mouseUp (const MouseEvent&)
 {
     if (draggingMarker) { draggingMarker = false; return; }
+    if (handleDrag >= 0)
+    {
+        if (selectedNote >= 0 && selectedNote < (int) notes.size()) previewNote (selectedNote); // (hear it as it is now)
+        handleDrag = -1;
+        handleFrom.clear();
+        showTools();
+        repaint();
+        return;
+    }
     if (boxing)
     {
         boxing = false;
@@ -1558,7 +1677,19 @@ void DrawSing::paint (Graphics& g)
                 {
                     double m = f >= 0 && f < (int) voiced->pitchTrack.size() ? voiced->pitchTrack[(size_t) f] : 0.0;
                     if (m <= 0.0 || std::abs (m - s->pitch) > 7.0) { down = false; continue; }
-                    if (n.straighten > 0.0f && std::abs (m - s->pitch) < 3.0) m += (s->pitch - m) * n.straighten; // (as it'll sound)
+                    if (std::abs (m - s->pitch) < 3.0 && (n.straighten > 0.0f || n.shaped()))
+                    {
+                        // (as it'll sound: the drift and vibrato re-shaped, straightened)
+                        double sum = 0.0; int cnt = 0;
+                        for (int j = jmax (f0, f - 15); j <= jmin (f1, f + 15); ++j)
+                            if (j >= 0 && j < (int) voiced->pitchTrack.size() && voiced->pitchTrack[(size_t) j] > 0.0
+                                && std::abs (voiced->pitchTrack[(size_t) j] - s->pitch) < 3.0) { sum += voiced->pitchTrack[(size_t) j] - s->pitch; ++cnt; }
+                        const double d = m - s->pitch, slow = cnt > 0 ? sum / cnt : 0.0, fast = d - slow;
+                        const double uu = (double) (f - f0) / (double) jmax (1, f1 - f0);
+                        const double driftK = 1.0 + n.driftIn * std::max (0.0, 1.0 - 2.0 * uu) + n.driftOut * std::max (0.0, 2.0 * uu - 1.0);
+                        m = s->pitch + (slow * driftK + fast * (1.0 + n.vibAmt)) * (1.0 - n.straighten);
+                    }
+                    m += n.fineCents * 0.01; // (fine pitch)
                     const float x = nr.getX() + nr.getWidth() * (float) (f - f0) / (float) jmax (1, f1 - f0);
                     const float y = yOf (n.pitch) + rh * 0.5f - (float) (m + shift - n.pitch) * rh;
                     if (down) curve.lineTo (x, y); else curve.startNewSubPath (x, y);
@@ -1588,6 +1719,34 @@ void DrawSing::paint (Graphics& g)
             g.setColour (Colours::white.withAlpha (0.6f));
             g.drawLine (pr.getRight(), pr.getCentreY(), nr.getX() + 6.0f, nr.getCentreY(), 1.2f);
         }
+    }
+    // the picked sung note's handles (and, while one is hovered or dragged, what it's set to)
+    for (int k = 0; k < 6; ++k)
+    {
+        const auto hr = handleRect (k);
+        if (hr.isEmpty()) break;
+        auto nn = notes[(size_t) selectedNote];
+        const bool changed = std::abs (handleValue (nn, k)) > 0.001f;
+        g.setColour (Colour (0xff1a1830).withAlpha (0.85f));
+        g.fillEllipse (hr);
+        g.setColour (k == handleDrag || k == handleHover ? Colours::white : changed ? t.grassLight : Colours::white.withAlpha (0.55f));
+        g.drawEllipse (hr.reduced (0.5f), 1.4f);
+        if (changed) g.fillEllipse (hr.reduced (3.0f));
+    }
+    if (const int k = handleDrag >= 0 ? handleDrag : handleHover; k >= 0 && ! handleRect (k).isEmpty())
+    {
+        const auto hr = handleRect (k);
+        const auto text = handleText (k);
+        const float w = GlyphArrangement::getStringWidth (font (12.5f, lp::ui::Medium), text) + 20.0f;
+        auto bub = Rectangle<float> (w, 24.0f).withCentre ({ hr.getCentreX(), k < 3 ? hr.getY() - 18.0f : hr.getBottom() + 18.0f });
+        bub = bub.withX (jlimit (r.getX() + 46.0f, r.getRight() - w - 2.0f, bub.getX()));
+        g.setColour (Colour (0xf0222028));
+        g.fillRoundedRectangle (bub, 6.0f);
+        g.setColour (Colours::white.withAlpha (0.25f));
+        g.drawRoundedRectangle (bub, 6.0f, 1.0f);
+        g.setColour (Colours::white);
+        g.setFont (font (12.5f, lp::ui::Medium));
+        g.drawText (text, bub, Justification::centred, false);
     }
     // where the song is (when it's playing over this section)
     if (proc.songIsPlaying())
@@ -2023,6 +2182,11 @@ var noteToVar (const lp::song::lyricmelody::Note& n)
     o->setProperty ("s", n.slur); o->setProperty ("v", n.vibrato); o->setProperty ("sl", n.slide); o->setProperty ("id", n.id);
     o->setProperty ("g", n.gainDb); o->setProperty ("r", n.ringMs);
     if (n.straighten > 0.0f) o->setProperty ("st", n.straighten);
+    if (n.shaped())
+    {
+        o->setProperty ("fc", n.fineCents); o->setProperty ("di", n.driftIn); o->setProperty ("do", n.driftOut);
+        o->setProperty ("va", n.vibAmt); o->setProperty ("fm", n.formant);
+    }
     return var (o);
 }
 lp::song::lyricmelody::Note noteFromVar (const var& v)
@@ -2031,6 +2195,8 @@ lp::song::lyricmelody::Note noteFromVar (const var& v)
     n.beat = v["b"]; n.len = v["l"]; n.pitch = v["p"]; n.word = v["w"].toString(); n.slur = v["s"]; n.vibrato = v["v"]; n.slide = v["sl"];
     n.id = v["id"]; n.gainDb = v.getProperty ("g", 0.0f); n.ringMs = v.getProperty ("r", -1.0f);
     n.straighten = v.getProperty ("st", 0.0f);
+    n.fineCents = v.getProperty ("fc", 0.0f); n.driftIn = v.getProperty ("di", 0.0f); n.driftOut = v.getProperty ("do", 0.0f);
+    n.vibAmt = v.getProperty ("va", 0.0f); n.formant = v.getProperty ("fm", 0.0f);
     return n;
 }
 Array<var> notesToVar (const std::vector<lp::song::lyricmelody::Note>& list) { Array<var> a; for (auto& n : list) a.add (noteToVar (n)); return a; }

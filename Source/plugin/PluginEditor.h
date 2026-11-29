@@ -1193,6 +1193,14 @@ public:
     lp::ai::AutoAdd* autoAdd = nullptr;        // where a melody's vibrato and slides are left for its result
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseMagnify (const juce::MouseEvent&, float scale) override; // (pinch on a trackpad: zoom)
+    void mouseMove (const juce::MouseEvent&) override;
+    // the picked sung note's Flex Pitch handles: drift in, fine pitch, drift out (top); gain, vibrato, formant (bottom)
+    int handleAt (juce::Point<float>) const;
+    juce::Rectangle<float> handleRect (int k) const;
+    juce::String handleText (int k) const;
+    int handleDrag = -1, handleHover = -1;
+    float handleY0 = 0.0f;
+    std::map<int, std::array<float, 6>> handleFrom; // (each picked note's six values when the drag began)
 
 private:
     using Note = lp::song::lyricmelody::Note;

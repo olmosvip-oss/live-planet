@@ -12,7 +12,12 @@ namespace lp::song::lyricmelody
 struct Note { double beat = 0, len = 0; int pitch = 0; juce::String word; bool slur = false; // beat: from the section's start
               float vibrato = 0.0f; bool slide = false; int id = 0;
               float gainDb = 0.0f, ringMs = -1.0f;
-              float straighten = 0.0f; };   // (a sung note pulled onto its pitch: 0 as sung .. 1 dead straight, like Flex Pitch)   // (drawn notes, edited by hand: the word's level; how long it rings on, -1 = as sung)   // (id: which drawn note it is, as it moves)                                   // (drawn notes: sung with vibrato, slid into)
+              float straighten = 0.0f;
+              // a sung note's Flex Pitch handles: fine pitch (cents), its drift at the start and the end and its own
+              // vibrato (-1 none .. 0 as sung .. +1 twice as much), its formants (semitones: + brighter, - darker)
+              float fineCents = 0.0f, driftIn = 0.0f, driftOut = 0.0f, vibAmt = 0.0f, formant = 0.0f;
+              bool shaped() const { return std::abs (fineCents) > 0.05f || std::abs (driftIn) > 0.005f || std::abs (driftOut) > 0.005f
+                                        || std::abs (vibAmt) > 0.005f || std::abs (formant) > 0.02f; } };   // (a sung note pulled onto its pitch: 0 as sung .. 1 dead straight, like Flex Pitch)   // (drawn notes, edited by hand: the word's level; how long it rings on, -1 = as sung)   // (id: which drawn note it is, as it moves)                                   // (drawn notes: sung with vibrato, slid into)
 struct Line { std::vector<Note> notes; };
 
 // syllables in a word, from its vowel groups (good enough to give a long word a longer note)
