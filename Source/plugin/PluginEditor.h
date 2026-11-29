@@ -656,6 +656,7 @@ private:
 class StudioView : public juce::Component, public juce::TooltipClient, public juce::DragAndDropTarget
 {
 public:
+    void freezeTrack (int track); // a MIDI track to audio: a new audio track as you hear it (the MIDI one muted)
     // an effect dropped from the browser onto a track
     bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("fx:"); }
     void itemDropped (const SourceDetails& d) override;

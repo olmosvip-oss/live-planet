@@ -1429,6 +1429,8 @@ void StudioView::mouseDown (const MouseEvent& e)
                     colours.addItem (99, "Theme colour (automatic)", st.tracks[(size_t) i].colour != 0);
                     m.addSubMenu ("Track colour", colours);
                 }
+                if (st.tracks[(size_t) i].midi)
+                    m.addItem (7, "Freeze to audio   (a new audio track, as you hear it; this one muted)", ! st.tracks[(size_t) i].stem.getFullPathName().isEmpty());
                 m.addSeparator();
                 m.addItem (3, "Remove the whole track \"" + st.tracks[(size_t) i].name + "\"", st.tracks.size() > 1);
                 SafePointer<StudioView> sp (this);
@@ -1437,6 +1439,7 @@ void StudioView::mouseDown (const MouseEvent& e)
                 {
                     if (sp == nullptr) return;
                     if (r == 6) sp->askResound (i);
+                    if (r == 7) sp->freezeTrack (i);
                     if (r == 4) sp->splitClipAt (i, cutBar);
                     else if (r == 5 && joinAt >= 0) { sp->proc.songJob.setSplit (i, joinAt, false); sp->repaint(); }
                     if (r == 1) sp->deletePicked();
@@ -2078,4 +2081,31 @@ bool StudioView::dropAudio (const File& file, Point<float> p)
     const int bar = std::max (0, (int) std::floor (barAtX (p.x)));
     proc.placeAudio (file, track, bar);
     return true;
+}
+
+
+// a MIDI track frozen to audio: what it plays, as you hear it (its effects and the song's feel in it), as a new audio
+// track from bar 1; the MIDI track stays (muted), so you can go back to its notes
+void StudioView::freezeTrack (int i)
+{
+    const auto st = proc.songJob.getStatus();
+    if (! st.haveSong || i < 0 || i >= (int) st.tracks.size()) return;
+    const String name = String (st.tracks[(size_t) i].name);
+    const auto stem = st.tracks[(size_t) i].stem;
+    const auto folder = st.files.folder.getChildFile ("frozen");
+    auto* p = &proc;
+    Thread::launch ([p, i, name, stem, folder]
+    {
+        auto from = p->fileToDrag (i);
+        if (! from.existsAsFile()) from = stem;
+        if (! from.existsAsFile()) return;
+        folder.createDirectory();
+        const auto out = folder.getNonexistentChildFile (File::createLegalFileName (name + " (frozen)"), ".wav", false);
+        if (! from.copyFileTo (out)) return;
+        MessageManager::callAsync ([p, i, out]
+        {
+            p->placeAudio (out, -1, 0);
+            if (i < StudioPlayer::maxTracks) p->studio.mix[(size_t) i].mute = true;
+        });
+    });
 }

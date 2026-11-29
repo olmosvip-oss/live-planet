@@ -2034,6 +2034,11 @@ LivePlanetEditor::LivePlanetEditor (LivePlanetProcessor& p)
                 for (int p : { 60, 64, 67, 72 }) ns.push_back ({ (double) k++, 1.0, p, 0.8f });
                 proc.songJob.setNotes (last, ns);
             }
+            if (what == "freezeGrains1") // (freeze the track called "Grains 1")
+            {
+                const auto st = proc.songJob.getStatus();
+                for (int k = 0; k < (int) st.tracks.size(); ++k) if (String (st.tracks[(size_t) k].name) == "Grains 1") { studioView.freezeTrack (k); break; }
+            }
             if (what == "armLast")
             {
                 const int last = (int) proc.songJob.getStatus().tracks.size() - 1;
