@@ -93,6 +93,11 @@ inline juce::File jordanActivationFile()      { return licenseFolder().getChildF
 inline juce::File jordanPendingFile()         { return licenseFolder().getChildFile (".jordan-activation-pending"); }
 inline juce::File jordanRefusedFile()         { return licenseFolder().getChildFile (".jordan-activation-refused"); }
 inline juce::String jordanActivationPrefix()  { return "Loopwright Jordan activation v1|"; }
+// removed at loop-wright.com/account (the site said so): this computer stays off until the code is entered again
+inline juce::File removedFile()        { return licenseFolder().getChildFile (".activation-removed"); }
+inline juce::File jordanRemovedFile()  { return licenseFolder().getChildFile (".jordan-activation-removed"); }
+inline juce::File checkedFile()        { return licenseFolder().getChildFile (".activation-checked"); }
+inline juce::File jordanCheckedFile()  { return licenseFolder().getChildFile (".jordan-activation-checked"); }
 
 // this computer: a stable id (a hash, so nothing personal is sent) and its name (shown in the list of computers)
 inline juce::String machineId()
@@ -162,7 +167,7 @@ inline juce::String activateUrl()
     return buy.isEmpty() ? juce::String() : juce::URL (buy).getOrigin() + "/api/activate";
 }
 
-struct Answer { bool ok = false, reached = false; juce::String message; };
+struct Answer { bool ok = false, reached = false, active = true; juce::String message; };
 
 // asks the website (call it off the message thread: it waits for the answer, 15 seconds at most)
 inline Answer askSite (const juce::String& code, const juce::String& action, const juce::String& product = {})
@@ -186,6 +191,7 @@ inline Answer askSite (const juce::String& code, const juce::String& action, con
     const auto reply = juce::JSON::parse (in->readEntireStreamAsString());
     a.reached = reply.isObject();
     a.ok = (bool) reply.getProperty ("ok", false);
+    a.active = (bool) reply.getProperty ("active", true);
     a.message = reply.getProperty ("message", "").toString();
     if (a.ok && action == "activate" && product == "jordan")
     {
@@ -212,6 +218,7 @@ inline juce::String activate (const juce::String& code)
     const auto a = askSite (code, "activate");
     if (a.reached && ! a.ok) return a.message.isNotEmpty() ? a.message : "That code didn't work.";
     codeFile().replaceWithText (code.trim());
+    removedFile().deleteFile();
     if (! a.reached) { refusedFile().deleteFile(); } // (couldn't reach the site: works for now, asks again at the next start)
     return {};
 }
@@ -219,7 +226,7 @@ inline juce::String activate (const juce::String& code)
 // at every start: a code without this computer's activation yet asks the site again (quietly)
 inline void checkInBackground()
 {
-    if (! required()) return;
+    if (! required() || removedFile().existsAsFile()) return; // (removed at the account page: only a code entered again)
     const auto codeText = codeFile().loadFileAsString().trim();
     if (ownerOf (codeText).isEmpty() || activationValid (ownerOf (codeText), activationFile().loadFileAsString())) return;
     static std::atomic<bool> asked { false };
@@ -316,12 +323,13 @@ inline juce::String unlockJordan (const juce::String& code)
     jordanFile().getParentDirectory().createDirectory();
     jordanFile().replaceWithText (code.trim());
     jordanRefusedFile().deleteFile();
+    jordanRemovedFile().deleteFile();
     return {}; // (not reached: works for the grace days, and asks again at the next start)
 }
 // at every start: a voice license without this computer's activation yet asks the site again (quietly)
 inline void checkJordanInBackground()
 {
-    if (! required()) return;
+    if (! required() || jordanRemovedFile().existsAsFile()) return;
     const auto code = jordanFile().loadFileAsString().trim();
     const auto owner = ownerOf (code, publicKey(), jordanPrefix());
     if (owner.isEmpty() || activationValid (owner, jordanActivationFile().loadFileAsString(), publicKey(), jordanActivationPrefix())) return;
@@ -331,6 +339,48 @@ inline void checkJordanInBackground()
     {
         const auto a = askSite (code, "activate", "jordan");
         if (a.reached && ! a.ok) jordanRefusedFile().replaceWithText (a.message.isNotEmpty() ? a.message : "This voice license can't be used on this computer.");
+    });
+}
+
+// about once a day, when online: is this computer still on the license's list? Removed at loop-wright.com/account
+// (or the license turned off): it stops here, and says why in the license window. Offline, or the site down: nothing
+// changes (it never locks anyone out for not having the internet).
+inline void verifyInBackground()
+{
+    if (! required()) return;
+    static std::atomic<bool> asked { false };
+    if (asked.exchange (true)) return; // (once per launch)
+    struct One { juce::String code, product; juce::File token, refused, removed, checked; };
+    std::vector<One> todo;
+    const auto now = juce::Time::currentTimeMillis();
+    auto due = [now] (const juce::File& f) { return now - f.loadFileAsString().getLargeIntValue() > (juce::int64) 20 * 60 * 60 * 1000; };
+    {
+        const auto code = codeFile().loadFileAsString().trim();
+        if (ownerOf (code).isNotEmpty() && activationValid (ownerOf (code), activationFile().loadFileAsString()) && due (checkedFile()))
+            todo.push_back ({ code, {}, activationFile(), refusedFile(), removedFile(), checkedFile() });
+    }
+    {
+        const auto code = jordanFile().loadFileAsString().trim();
+        const auto owner = ownerOf (code, publicKey(), jordanPrefix());
+        if (owner.isNotEmpty() && activationValid (owner, jordanActivationFile().loadFileAsString(), publicKey(), jordanActivationPrefix())
+            && due (jordanCheckedFile()))
+            todo.push_back ({ code, "jordan", jordanActivationFile(), jordanRefusedFile(), jordanRemovedFile(), jordanCheckedFile() });
+    }
+    if (todo.empty()) return;
+    juce::Thread::launch ([todo]
+    {
+        for (auto& t : todo)
+        {
+            const auto a = askSite (t.code, "check", t.product);
+            if (! a.reached) continue; // (no internet: ask again next time)
+            t.checked.replaceWithText (juce::String (juce::Time::currentTimeMillis()));
+            if (a.ok && ! a.active)
+            {
+                t.token.deleteFile();
+                t.refused.replaceWithText (a.message.isNotEmpty() ? a.message : "This computer was removed from your license. Activate it again to keep using it here.");
+                t.removed.replaceWithText (juce::String (juce::Time::currentTimeMillis()));
+            }
+        }
     });
 }
 } // namespace lp::license
