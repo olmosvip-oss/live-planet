@@ -339,7 +339,8 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     }
     keyEvents.clear();
     const bool toPads = padsTrack.load() >= 0;
-    const bool toDrums = ! toPads && drumKeysTrack.load() >= 0 && juce::Time::getMillisecondCounter() - drumKeysLease.load() < 800;
+    // (an armed MIDI track wins: you pressed its I to play it, even with a drum editor open below)
+    const bool toDrums = ! toPads && midiArmTrack.load() < 0 && drumKeysTrack.load() >= 0 && juce::Time::getMillisecondCounter() - drumKeysLease.load() < 800;
     const bool grainsOpen = grainsActive.load();
     const bool taking = midiTaking.load();
     if (midiTakeReset.exchange (false)) { midiTakePos = 0; midiTakeFifo.reset(); }
@@ -388,7 +389,7 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         // an armed MIDI track: your notes play its sound (heard through the track, so its meter moves)
         if (const int arm = midiArmTrack.load(); arm >= 0 && ! toPads && ! toDrums && (msg.isNoteOn() || msg.isNoteOff()))
         {
-            if (armIsGrains.load()) { if (msg.isNoteOn()) armGrains.noteOn (msg.getNoteNumber(), msg.getFloatVelocity()); else armGrains.noteOff (msg.getNoteNumber()); }
+            if (armIsGrains.load() && grainsTrack.load() == arm) { if (msg.isNoteOn()) armGrains.noteOn (msg.getNoteNumber(), msg.getFloatVelocity()); else armGrains.noteOff (msg.getNoteNumber()); }
             else if (msg.isNoteOn()) liveDrums.audition (msg.getNoteNumber(), msg.getFloatVelocity());
             // (recording: kept with its place in this block; its song position is worked out below)
             if (recordOn.load() && midiRecBlockCount < (int) midiRecBlock.size())
@@ -691,13 +692,13 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     {
         // notes played into an open track (its drum grid or note editor, from your keyboard or a click): heard
         // through that track, so its meter moves and its volume, pan and mute count
-        const int dk = drumKeysTrack.load() >= 0 ? drumKeysTrack.load() : midiArmTrack.load();
+        const int dk = midiArmTrack.load() >= 0 ? midiArmTrack.load() : drumKeysTrack.load(); // (an armed track first)
         if (dk >= 0 && dk < StudioPlayer::maxTracks && (size_t) n <= liveL.size())
         {
             std::fill (liveL.begin(), liveL.begin() + n, 0.0f);
             std::fill (liveR.begin(), liveR.begin() + n, 0.0f);
             liveDrums.process (liveL.data(), liveR.data(), n, getSampleRate(), false, 0.0, 0.0, 1.0f);
-            if (armIsGrains.load() && dk == midiArmTrack.load())
+            if (armIsGrains.load() && dk == grainsTrack.load())
             {
                 lp::grains::Transport gt;
                 gt.playing = songPlaying.load(); gt.bpm = t.bpm > 0.0 ? t.bpm : 120.0;
@@ -718,7 +719,16 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             lp::ui::notePeak (studio.peakL[(size_t) dk], pkL * mg);
             lp::ui::notePeak (studio.peakR[(size_t) dk], pkR * mg);
         }
-        else liveDrums.process (L, R, n, getSampleRate(), false, 0.0, 0.0, 1.0f);
+        else
+        {
+            liveDrums.process (L, R, n, getSampleRate(), false, 0.0, 0.0, 1.0f);
+            if (armIsGrains.load()) // (a Grains track's note editor open, nothing armed: its grains, straight out)
+            {
+                lp::grains::Transport gt;
+                gt.playing = songPlaying.load(); gt.bpm = t.bpm > 0.0 ? t.bpm : 120.0;
+                armGrains.process (L, R, n, gt);
+            }
+        }
     }
     // the chop pads you play
     if (const int pt = padsTrack.load(); pt >= 0)
@@ -2219,4 +2229,54 @@ void LivePlanetProcessor::placeAudio (const juce::File& src, int track, int bar)
             if (self->onRecordMessage) self->onRecordMessage ((replace ? "Dropped into " : "New track: ") + name + ", from bar " + juce::String (bar + 1));
         });
     });
+}
+
+
+// ---- a track's own sound, played live (its note editor, an armed track): a Grains track through its grain engine
+void LivePlanetProcessor::loadTrackSound (int track)
+{
+    ++printsRunning;
+    juce::Thread::launch ([this, track]
+    {
+        juce::String path, json;
+        if (songJob.grainsOf (track, path, json))
+        {
+            if (auto src = lp::grains::load (juce::File (path)))
+            {
+                armGrains.setSource (src);
+                armGrains.setSettings (lp::grains::fromVar (juce::JSON::parse (json)));
+                grainsTrack = track;
+                armIsGrains = true;
+                if (std::getenv ("LP_DEMO_DEBUG") != nullptr) std::fprintf (stderr, "demo: track %d plays grains (%s)\n", track, path.toRawUTF8());
+            }
+        }
+        else
+        {
+            if (grainsTrack.load() == track) { grainsTrack = -1; armIsGrains = false; }
+            if (std::getenv ("LP_DEMO_DEBUG") != nullptr) std::fprintf (stderr, "demo: track %d plays its sample\n", track);
+            liveDrums.setKit (songJob.noteSounds (track, 12, 96));
+        }
+        --printsRunning;
+    });
+}
+
+void LivePlanetProcessor::trackNote (int track, int note, float vel, double seconds)
+{
+    if (armIsGrains.load() && grainsTrack.load() == track)
+    {
+        armGrains.uiNote (note, vel, true);
+        if (seconds > 0.0)
+        {
+            std::weak_ptr<bool> life = alive;
+            juce::Timer::callAfterDelay ((int) (seconds * 1000.0), [this, life, note] { if (! life.expired()) armGrains.uiNote (note, 0.0f, false); });
+        }
+        return;
+    }
+    liveDrums.audition (note, vel, seconds);
+}
+
+void LivePlanetProcessor::trackNoteOff (int track, int note)
+{
+    if (armIsGrains.load() && grainsTrack.load() == track) { armGrains.uiNote (note, 0.0f, false); return; }
+    liveDrums.release (note);
 }

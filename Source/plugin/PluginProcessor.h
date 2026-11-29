@@ -89,6 +89,14 @@ public:
     lp::grains::Synth grainSynth;
     lp::grains::Synth armGrains;              // an armed Grains MIDI track: your keys play its grains (its sound, its settings)
     std::atomic<bool> armIsGrains { false };
+    std::atomic<int> grainsTrack { -1 };      // (which track's grains armGrains holds)
+    // a track's sound for playing it live (its note editor, or armed): a Grains track loads its grain engine and
+    // settings, any other its sample on every note (call on the message thread: it loads in the background)
+    void loadTrackSound (int track);
+    // one note of a track's sound, live: held for `seconds` (0: until noteOff), or let go
+    void trackNote (int track, int note, float vel, double seconds = 0.0);
+    void trackNoteOff (int track, int note);
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);
     std::atomic<bool> grainsActive { false };
     std::shared_ptr<lp::grains::Source> grainSource;  // (message thread) the sound it's playing
     lp::grains::Settings grainSettings;                // (message thread) everything set on the page

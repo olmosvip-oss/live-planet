@@ -14,6 +14,11 @@
 //   LP_CAPTURE_WIDTH=<px>   the frames' width (default 2240)
 namespace lp::demo
 {
+// a note played as if from a MIDI keyboard (the demo's "midi <note> <ms>"), set by the editor
+inline std::function<void (int, bool)>& midiHook() { static std::function<void (int, bool)> h; return h; }
+// an action by name (the demo's "do <name>"), set by the editor: for steps a menu would do (menus aren't scriptable)
+inline std::function<void (const juce::String&)>& doHook() { static std::function<void (const juce::String&)> h; return h; }
+
 class Director : public juce::Timer
 {
 public:
@@ -285,6 +290,13 @@ private:
             for (int i = 1; i < w.size(); ++i)
                 extraMods |= w[i] == "shift" ? juce::ModifierKeys::shiftModifier : w[i] == "alt" ? juce::ModifierKeys::altModifier
                            : w[i] == "cmd" ? juce::ModifierKeys::commandModifier : 0;
+            return true;
+        }
+        if (cmd == "do") { if (doHook()) doHook() (w[1]); return true; }
+        if (cmd == "midi") // midi <note> <ms>: a MIDI note held that long (as from a keyboard: it goes where your notes go)
+        {
+            const int note = w[1].getIntValue(), ms = w.size() > 2 ? w[2].getIntValue() : 500;
+            if (midiHook()) { midiHook() (note, true); juce::Timer::callAfterDelay (ms, [note] { if (midiHook()) midiHook() (note, false); }); }
             return true;
         }
         if (cmd == "wheel") // wheel <dx> <dy>: a trackpad / mouse-wheel scroll on what's under the cursor

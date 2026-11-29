@@ -142,12 +142,7 @@ void NoteGrid::load (int trackIndex)
 // its sound on every note (made in the background)
 void NoteGrid::loadSound()
 {
-    ++proc.printsRunning;
-    Thread::launch ([&pr = proc, t = track]
-    {
-        pr.liveDrums.setKit (pr.songJob.noteSounds (t, 12, 96));
-        --pr.printsRunning;
-    });
+    proc.loadTrackSound (track); // (a Grains track: its grain engine with its settings, like the Grains page)
 }
 
 // ---- the timeline and the notes' rows
@@ -231,7 +226,7 @@ void NoteGrid::hear (int pitch, double beats)
     if (proc.drumLoopPlaying() || pitch == lastHeard) return;
     lastHeard = pitch;
     const double bpm = std::max (40.0, proc.songBpm.load());
-    proc.liveDrums.audition (pitch, 0.85f, jlimit (0.12, 1.2, beats * 60.0 / bpm));
+    proc.trackNote (track, pitch, 0.85f, jlimit (0.12, 1.2, beats * 60.0 / bpm));
 }
 
 void NoteGrid::sendLoop()
@@ -335,7 +330,7 @@ void NoteGrid::mouseDown (const MouseEvent& e)
     // the keyboard: hear that note
     if (e.position.x < ga.getX() && e.position.y >= ga.getY() && e.position.y < ga.getBottom())
     {
-        proc.liveDrums.audition (pitchAt (e.position.y), 0.85f, 0.6);
+        proc.trackNote (track, pitchAt (e.position.y), 0.85f, 0.6);
         return;
     }
     if (! ga.contains (e.position)) return;
@@ -537,7 +532,7 @@ bool NoteGrid::keyPressed (const KeyPress& k)
         if (ch == 'z' || ch == 'x')
         {
             keyOctave = jlimit (0, 7, keyOctave + (ch == 'x' ? 1 : -1));
-            proc.liveDrums.audition (12 * (keyOctave + 1), 0.6f, 0.25); // (a short blip at the new octave's C)
+            proc.trackNote (track, 12 * (keyOctave + 1), 0.6f, 0.25); // (a short blip at the new octave's C)
             return true;
         }
         static const char* piano = "awsedftgyhujkolp;";
@@ -547,7 +542,7 @@ bool NoteGrid::keyPressed (const KeyPress& k)
             if (heldPianoKeys.count (code)) return true; // held down: once, not over and over
             const int pitch = jlimit (0, 127, 12 * (keyOctave + 1) + (int) (at - piano));
             heldPianoKeys[code] = pitch;
-            proc.liveDrums.audition (pitch, k.getModifiers().isShiftDown() ? 1.0f : 0.85f, 8.0); // (held until the key is let go)
+            proc.trackNote (track, pitch, k.getModifiers().isShiftDown() ? 1.0f : 0.85f, 8.0); // (held until the key is let go)
             return true;
         }
     }
@@ -852,6 +847,6 @@ bool NoteGrid::keyStateChanged (bool)
 {
     for (auto it = heldPianoKeys.begin(); it != heldPianoKeys.end();)
         if (KeyPress::isKeyCurrentlyDown (it->first)) ++it;
-        else { proc.liveDrums.release (it->second); it = heldPianoKeys.erase (it); }
+        else { proc.trackNoteOff (track, it->second); it = heldPianoKeys.erase (it); }
     return false;
 }

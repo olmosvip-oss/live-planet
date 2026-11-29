@@ -2020,6 +2020,20 @@ LivePlanetEditor::LivePlanetEditor (LivePlanetProcessor& p)
     };
     // right-click a track, "change its sound": the layer window on "generate sound", playing that track's notes
     studioView.onAddGrainsTrack = [this] { grainsPage.addGrainsMidiTrack(); };
+    if (std::getenv ("LP_DEMO_SCRIPT") != nullptr)
+    {
+        lp::demo::midiHook() = [this] (int n, bool on) { proc.uiNote (n, on); }; // (the demo's "midi")
+        lp::demo::doHook() = [this] (const String& what) // (the demo's "do")
+        {
+            if (what == "grainsTrack") grainsPage.addGrainsMidiTrack();
+            if (what == "armLast")
+            {
+                const int last = (int) proc.songJob.getStatus().tracks.size() - 1;
+                proc.midiArmTrack = last;
+                proc.loadTrackSound (last);
+            }
+        };
+    }
     studioView.grainsHasSound = [this] { return grainsPage.hasSound(); };
     studioView.onResound = [this] (int track)
     {

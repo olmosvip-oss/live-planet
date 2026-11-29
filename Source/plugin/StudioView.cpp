@@ -1502,27 +1502,7 @@ void StudioView::mouseDown (const MouseEvent& e)
                     else
                     {
                         proc.midiArmTrack = i;
-                        ++proc.printsRunning;
-                        Thread::launch ([&pr = proc, i]
-                        {
-                            // a Grains track: your keys play its grains (its sound, its settings); any other: its sound
-                            String path, json;
-                            if (pr.songJob.grainsOf (i, path, json))
-                            {
-                                if (auto src = lp::grains::load (File (path)))
-                                {
-                                    pr.armGrains.setSource (src);
-                                    pr.armGrains.setSettings (lp::grains::fromVar (JSON::parse (json)));
-                                    pr.armIsGrains = true;
-                                }
-                            }
-                            else
-                            {
-                                pr.armIsGrains = false;
-                                pr.liveDrums.setKit (pr.songJob.noteSounds (i, 12, 96));
-                            }
-                            --pr.printsRunning;
-                        });
+                        proc.loadTrackSound (i); // (a Grains track: its grain engine and settings; any other: its sound)
                     }
                     repaint();
                     break;
