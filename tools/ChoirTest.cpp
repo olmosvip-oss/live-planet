@@ -59,6 +59,8 @@ int main (int argc, char** argv)
         {
             lp::song::stack::Voice v { 0, (float) ((i * 7) % 11) - 5.0f, 1.0f, 4.0f + (float) ((i * 5) % 9), 0.0f, 0.0f, 0.0f, 6.0f, 0.8f };
             v.tone = false;
+            if (argc > 6) v.semis = (float) std::atof (argv[6]);   // (optional: the whole guide moved, e.g. 12 for a child's voice)
+            if (argc > 7) v.formant = (float) std::atof (argv[7]); // (optional: its formants, e.g. 1.3 a child's)
             const auto one = lp::song::stack::sing (buf, rd->sampleRate, s, v);
             const juce::File f (juce::String (argv[2]).upToLastOccurrenceOf (".", false, false) + " " + juce::String (i + 1) + ".wav");
             f.deleteFile();

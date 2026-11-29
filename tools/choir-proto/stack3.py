@@ -5,7 +5,7 @@ from scipy.signal import resample_poly, fftconvolve, firwin2
 sr=48000; L=int(14.5*sr); R='/Users/user/Music/Loopwright/My Voices/'
 #        voice           pan    dB
 PLACE=[('Normal',        0.0,  0.0), ('Nasal',  -0.55, 0.0), ('Tunnel', 0.55, 0.0), ('Falsetto', -0.9, -2.0),
-       ('Head',          0.9, -2.0), ('High Chipmunk', 0.3, -3.0), ('Low', -0.25, 0.0), ('Low Tunnel', 0.25, 0.0), ('Kid', -0.3, -2.0)]
+       ('Head',          0.9, -2.0), ('High Chipmunk', 0.3, -3.0), ('Low', -0.25, 0.0), ('Low Tunnel', 0.25, 0.0), ('Kid', -0.3, -2.0), ('Kid same notes', 0.15, -2.0)]
 def ltas(y,s,N=4096):
   P=0
   for i in range(0,len(y)-N,N//2):
@@ -17,7 +17,7 @@ for name,pan,db in PLACE:
   p='vc3/%s.wav'%name
   if not os.path.exists(p): continue
   y,s=sf.read(p); y=y.mean(1) if y.ndim>1 else y
-  r,rs=sf.read(R+name+'.wav'); r=r.mean(1) if r.ndim>1 else r
+  r,rs=sf.read(R+name.replace(' same notes','')+'.wav'); r=r.mean(1) if r.ndim>1 else r
   if rs!=s: r=resample_poly(r,s,rs)
   f,A=ltas(y,s); _,B=ltas(r,s)
   c=np.geomspace(80,s/2*0.95,48); g=[]
