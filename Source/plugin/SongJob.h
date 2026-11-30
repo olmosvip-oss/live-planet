@@ -384,16 +384,17 @@ public:
 
     // a vocal track's chain (the Vocal chain window): it plays live in the studio, so nothing is recorded again;
     // this just keeps it with the song (saved in song.json)
-    void setVocalChain (int track, const lp::song::VocalChain& c)
+    bool setVocalChain (int track, const lp::song::VocalChain& c) // (false: no such track)
     {
         const juce::ScopedLock sl (lock);
-        if (! status.haveSong || track < 0 || track >= (int) current.parts.size()) return;
+        if (! status.haveSong || track < 0 || track >= (int) current.parts.size()) return false;
         auto keep = c;
         if (keep.analysis.isEmpty()) keep.analysis = current.parts[(size_t) track].vocal.analysis;
         current.parts[(size_t) track].vocal = keep;
         status.song.parts = current.parts;
         ++status.vocalSerial;
         saveSession();
+        return true;
     }
     int vocalSerialNow() const { const juce::ScopedLock sl (lock); return status.vocalSerial; }
     lp::song::VocalChain vocalChainOf (int track) const

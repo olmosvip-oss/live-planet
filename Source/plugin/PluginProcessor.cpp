@@ -93,6 +93,9 @@ APVTS::ParameterLayout LivePlanetProcessor::createLayout()
     l.add (knob ("smpStart", "Sample Start", 0.0f, 1.0f, 0.0f));
     l.add (knob ("smpEnd", "Sample End", 0.0f, 1.0f, 1.0f));
     l.add (knob ("smpTune", "Sample Tune", -12.0f, 12.0f, 0.0f, "st"));
+    // your DAW's automation: Grains, and every track's and the master's volume, pan and effects (after the ones above,
+    // so projects saved before keep theirs)
+    lp::automation::addParams (l);
     return l;
 }
 
@@ -299,6 +302,7 @@ void LivePlanetProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
+    automation.audioBlock(); // (the DAW's automation, before anything plays)
     // your mic: recorded while you record, and metered (it isn't played out, so no feedback)
     {
         const int ins = getTotalNumInputChannels();
@@ -1604,6 +1608,7 @@ void LivePlanetProcessor::setStateInformation (const void* data, int sizeInBytes
     auto state = juce::ValueTree::fromXml (*xml);
     if (! state.isValid()) return;
 
+    automation.resync(); // (the saved song and settings win over the parameters until they settle)
     params.replaceState (state);
     themeIndex = (int) state.getProperty ("theme", 0);
     currentPreset = (int) state.getProperty ("preset", 0);

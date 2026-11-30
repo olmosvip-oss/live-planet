@@ -1791,6 +1791,7 @@ private:
     // effects, like a DAW's: the browser (left of the arrangement) and the open track's devices (the dock's Effects)
     lp::fx::Browser fxBrowser { lnf.th };
     lp::fx::Rack fxRack { proc, lnf.th };
+    juce::uint32 automationSeen = 0;
     bool browserOpen = false;
     juce::TextButton fxBtn { "Effects" }, exportBtn { "Export" };
     bool masterOpen = false; int lastDockTrack = -1; // (the master channel open in the effects dock)

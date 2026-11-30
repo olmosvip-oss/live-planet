@@ -2721,6 +2721,7 @@ void LivePlanetEditor::showOneShotMenu()
 
 void LivePlanetEditor::timerCallback()
 {
+    if (const auto sn = proc.automation.serial.load(); sn != automationSeen) { automationSeen = sn; fxRack.repaint(); } // (your DAW's automation)
     if (proc.trackTakeReady.load()) proc.finishTrackTake(); // (a take just ended: into its track)
     if (proc.recordOn.load()) proc.drainMidiTake();
     if (proc.midiTakeEnded.exchange (false)) { proc.stopRecording(); recordButton.repaint(); } // (stopped while recording)

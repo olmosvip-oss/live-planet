@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "FxMap.h"
 
 using namespace juce;
 using lp::ui::font;
@@ -42,25 +43,14 @@ static bool* chainFlag (lp::song::VocalChain& c, const String& id)
     return nullptr;
 }
 
-static std::atomic<float>* mixValue (StudioPlayer::Mix& m, const String& id)
-{
-    if (id == "warmth") return &m.warmth;
-    if (id == "tape") return &m.nostalgia;
-    if (id == "chorus") return &m.chorus;
-    if (id == "filter") return &m.tone;
-    if (id == "room") return &m.space;
-    if (id == "echo") return &m.echo;
-    return nullptr;
-}
-
 static bool isMaster (int t) { return t == masterTrack; }
 static StudioPlayer::Mix& mixOf (LivePlanetProcessor& proc, int t)
 {
     return isMaster (t) ? proc.masterMix : proc.studio.mix[(size_t) jlimit (0, StudioPlayer::maxTracks - 1, t)];
 }
-static lp::song::VocalChain chainOf (LivePlanetProcessor& proc, int t) { return isMaster (t) ? proc.getMasterChain() : proc.songJob.vocalChainOf (t); }
-static void liveChain (LivePlanetProcessor& proc, int t, const lp::song::VocalChain& c) { if (isMaster (t)) proc.setMasterChain (c); else proc.studio.setVocalChain (t, c); }
-static void keepChain (LivePlanetProcessor& proc, int t, const lp::song::VocalChain& c) { if (isMaster (t)) proc.setMasterChain (c); else proc.songJob.setVocalChain (t, c); }
+static lp::song::VocalChain chainOf (LivePlanetProcessor& proc, int t) { return isMaster (t) ? proc.getMasterChain() : proc.chainHeard (t); }
+static void liveChain (LivePlanetProcessor& proc, int t, const lp::song::VocalChain& c) { if (isMaster (t)) proc.setMasterChain (c); else proc.chainLive (t, c); }
+static void keepChain (LivePlanetProcessor& proc, int t, const lp::song::VocalChain& c) { if (isMaster (t)) proc.setMasterChain (c); else proc.chainKeep (t, c); }
 static bool validTrack (int t) { return isMaster (t) || (t >= 0 && t < StudioPlayer::maxTracks); }
 
 static void applyChain (LivePlanetProcessor& proc, int track, const lp::song::VocalChain& c)
@@ -228,20 +218,8 @@ StringArray Rack::knobNames (const String& id)
 float Rack::value (const String& id, int k) const
 {
     if (track < 0) return 0.0f;
-    const auto c = pendingChain ? editing : chainOf (proc, track);
-    auto n = [] (float v, float a, float b) { return jlimit (0.0f, 1.0f, (v - a) / (b - a)); };
-    if (id == "eq") return k == 0 ? n (c.lowCutHz, 20.0f, 400.0f) : k == 1 ? n (c.mudDb, -12.0f, 0.0f) : k == 2 ? n (c.presenceDb, -6.0f, 8.0f) : n (c.airDb, -6.0f, 8.0f);
-    if (id == "comp") return k == 0 ? c.compAmount : c.compSpeed;
-    if (id == "sat") return k == 0 ? c.drive : k == 1 ? n (c.satTone, -1.0f, 1.0f) : c.satMix;
-    if (id == "deess") return k == 0 ? c.deess : n (c.deessHz, 4000.0f, 10000.0f);
-    if (id == "width") return k == 0 ? c.width : n (c.focusHz, 80.0f, 600.0f);
-    if (id == "delay") return k == 0 ? c.delayMix : k == 1 ? n (c.delayFeedback, 0.0f, 0.9f) : k == 2 ? (float) c.delayNote / 2.0f : n (c.delayTone, -1.0f, 1.0f);
-    if (id == "reverb") return k == 0 ? c.verbMix : k == 1 ? c.verbSize : k == 2 ? n (c.verbPredelayMs, 0.0f, 120.0f) : n (c.verbTone, -1.0f, 1.0f);
-    if (id == "limit") return k == 0 ? n (c.limitGainDb, 0.0f, 18.0f) : k == 1 ? n (c.limitCeilingDb, -6.0f, 0.0f) : n (std::log (c.limitReleaseMs), std::log (10.0f), std::log (800.0f));
-    auto& m = mixOf (proc, track);
-    if (id == "filter") return m.tone.load() * 0.5f + 0.5f;
-    if (auto* v = mixValue (m, id)) return v->load();
-    return 0.0f;
+    if (mixValue (mixOf (proc, track), id) != nullptr) return mixGet (mixOf (proc, track), id);
+    return chainGet (pendingChain ? editing : chainOf (proc, track), id, k);
 }
 
 void Rack::setValue (const String& id, int k, float v)
@@ -249,18 +227,10 @@ void Rack::setValue (const String& id, int k, float v)
     if (track < 0) return;
     v = jlimit (0.0f, 1.0f, v);
     auto& m = mixOf (proc, track);
-    if (id == "filter") { m.tone = v * 2.0f - 1.0f; if (onChanged) onChanged(); return; }
-    if (auto* mv = mixValue (m, id)) { mv->store (std::max (0.002f, v)); if (onChanged) onChanged(); return; }
+    if (id == "filter") { mixSet (m, id, v); if (onChanged) onChanged(); return; }
+    if (mixValue (m, id) != nullptr) { mixSet (m, id, std::max (0.002f, v)); if (onChanged) onChanged(); return; } // (never quite 0: still on)
     auto c = pendingChain ? editing : chainOf (proc, track);
-    auto d = [v] (float a, float b) { return a + (b - a) * v; };
-    if (id == "eq") { if (k == 0) c.lowCutHz = d (20.0f, 400.0f); else if (k == 1) c.mudDb = d (-12.0f, 0.0f); else if (k == 2) c.presenceDb = d (-6.0f, 8.0f); else c.airDb = d (-6.0f, 8.0f); }
-    else if (id == "comp") { if (k == 0) c.compAmount = v; else c.compSpeed = v; }
-    else if (id == "sat") { if (k == 0) c.drive = v; else if (k == 1) c.satTone = d (-1.0f, 1.0f); else c.satMix = v; }
-    else if (id == "deess") { if (k == 0) c.deess = v; else c.deessHz = d (4000.0f, 10000.0f); }
-    else if (id == "width") { if (k == 0) c.width = v; else c.focusHz = d (80.0f, 600.0f); }
-    else if (id == "delay") { if (k == 0) c.delayMix = v; else if (k == 1) c.delayFeedback = d (0.0f, 0.9f); else if (k == 2) c.delayNote = roundToInt (v * 2.0f); else c.delayTone = d (-1.0f, 1.0f); }
-    else if (id == "reverb") { if (k == 0) c.verbMix = v; else if (k == 1) c.verbSize = v; else if (k == 2) c.verbPredelayMs = d (0.0f, 120.0f); else c.verbTone = d (-1.0f, 1.0f); }
-    else if (id == "limit") { if (k == 0) c.limitGainDb = d (0.0f, 18.0f); else if (k == 1) c.limitCeilingDb = d (-6.0f, 0.0f); else c.limitReleaseMs = std::exp (d (std::log (10.0f), std::log (800.0f))); }
+    chainSet (c, id, k, v);
     liveChain (proc, track, c); // (heard right away; kept with the song when you let go)
     editing = c;
     pendingChain = true;

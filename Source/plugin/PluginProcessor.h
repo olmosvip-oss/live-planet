@@ -1,5 +1,6 @@
 #pragma once
 #include <mutex>
+#include <optional>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <deque>
@@ -15,6 +16,7 @@
 #include "../engine/GrainSynth.h"
 #include "../engine/Limiter.h"
 #include "../song/LyricMelody.h"
+#include "Automation.h"
 
 class LivePlanetProcessor : public juce::AudioProcessor, private juce::Timer
 {
@@ -285,6 +287,25 @@ public:
     // the play marker (where play starts, and where stop goes back to) and the song's loop (samples at the files' rate)
     std::atomic<double> cuePos { 0.0 }, songLoopA { 0.0 }, songLoopB { 0.0 };
     std::atomic<bool> songLoopOn { false };
+    // a track's chain as heard right now: while a knob is turned (on the Effects page, or by your DAW's automation)
+    // it's played before it's kept with the song (message thread)
+    std::array<std::optional<lp::song::VocalChain>, StudioPlayer::maxTracks> heldChain;
+    lp::song::VocalChain chainHeard (int t) const
+    {
+        if (t >= 0 && t < StudioPlayer::maxTracks && heldChain[(size_t) t]) return *heldChain[(size_t) t];
+        return songJob.vocalChainOf (t);
+    }
+    void chainLive (int t, const lp::song::VocalChain& c)
+    {
+        if (t < 0 || t >= StudioPlayer::maxTracks) return;
+        heldChain[(size_t) t] = c;
+        studio.setVocalChain (t, c);
+    }
+    void chainKeep (int t, const lp::song::VocalChain& c)
+    {
+        // (kept with the song; a track the song doesn't have keeps playing it as it is)
+        if (songJob.setVocalChain (t, c) && t >= 0 && t < StudioPlayer::maxTracks) heldChain[(size_t) t].reset();
+    }
     lp::song::VocalChain getMasterChain() const { const juce::SpinLock::ScopedLockType sl (masterChainLock); return masterChainV; }
     void setMasterChain (const lp::song::VocalChain& c)
     {
@@ -438,5 +459,10 @@ private:
     mutable juce::SpinLock peaksLock;
     lp::MidiOut midiOut;
 
+public:
+    // your DAW's automation (Grains, volume, pan and effects): last, so everything it reaches is made first
+    lp::automation::Sync automation { *this };
+
+private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LivePlanetProcessor)
 };

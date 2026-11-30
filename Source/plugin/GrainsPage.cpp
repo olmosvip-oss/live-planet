@@ -818,6 +818,7 @@ void GrainsPage::paint (Graphics& g)
 void GrainsPage::timerCallback()
 {
     if (! isShown) return;
+    if (const auto sn = proc.automation.serial.load(); sn != automationSeen) { automationSeen = sn; syncControls(); repaint(); }
     // your computer keys reach this page: it takes the keyboard back after a click on a knob or a button
     // (never from a text box, or while a window like the library search is open)
     if (isShowing() && ! hasKeyboardFocus (true) && Component::getCurrentlyModalComponent() == nullptr)

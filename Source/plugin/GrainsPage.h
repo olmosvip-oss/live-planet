@@ -92,4 +92,5 @@ private:
     juce::uint32 noteAt = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     std::atomic<bool> recordingNow { false };
+    juce::uint32 automationSeen = 0; // (your DAW moved a knob: the page catches up)
 };

@@ -194,6 +194,8 @@ public:
         pending = s;
         settingsChanged = true;
     }
+    // (audio thread, before process) a DAW's automation, straight into what's playing: f edits the settings
+    template <class F> void automate (F&& f) { f (st); }
     // a note from the screen (your mouse or computer keys): played in the next block
     void uiNote (int note, float velocity, bool on)
     {

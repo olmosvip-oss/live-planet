@@ -79,6 +79,7 @@ target_sources(LivePlanet PRIVATE
     Source/plugin/VoiceCards.cpp
     Source/plugin/GrainsPage.cpp
     Source/plugin/Effects.cpp
+    Source/plugin/Automation.cpp
     Source/plugin/DrawSing.cpp
     Source/plugin/GrainView.cpp
     Source/plugin/SourcesPanel.cpp
@@ -155,4 +156,11 @@ juce_add_console_app(RenderDemo PRODUCT_NAME "RenderDemo")
 target_sources(RenderDemo PRIVATE tools/RenderDemo.cpp ${LP_ENGINE_SOURCES})
 target_compile_definitions(RenderDemo PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(RenderDemo PRIVATE juce::juce_audio_formats juce::juce_audio_basics
+    PUBLIC juce::juce_recommended_config_flags)
+
+# loads the built VST3 like a DAW and checks its automation both ways (not shipped)
+juce_add_console_app(HostTest PRODUCT_NAME "HostTest")
+target_sources(HostTest PRIVATE tools/HostTest.cpp)
+target_compile_definitions(HostTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(HostTest PRIVATE juce::juce_audio_processors juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags)
