@@ -256,8 +256,20 @@ struct VocalChain
     float delayFeedback = 0.35f, delayTone = 0.0f, delayDuck = 0.5f; bool delayPingPong = true; // repeats, -1 dark..+1 bright, ducking
     float verbPredelayMs = 20.0f, verbTone = 0.0f, verbDuck = 0.3f; // reverb: gap before it, -1 dark..+1 bright, ducking
     float mudHz = 300.0f, presenceHz = 3000.0f, airHz = 10000.0f; // EQ: where its three bands sit (drag the points)
+    bool limitOn = false;                  // limiter, last: holds every peak (true peaks too) under the ceiling
+    float limitGainDb = 0.0f, limitCeilingDb = -1.0f, limitReleaseMs = 120.0f; // 0..18 dB louder; -6..0 dB; 10..800 ms
     juce::String analysis;                 // what Analyze found, in plain words (one finding per line)
 };
+
+// the master channel of a new song: only the limiter, holding the song under -1 dB (no clipping, nothing else changed)
+inline VocalChain masterDefault()
+{
+    VocalChain c;
+    c.on = true;
+    c.eqOn = c.compOn = c.satOn = c.deessOn = c.airOn = c.delayOn = c.verbOn = false;
+    c.limitOn = true;
+    return c;
+}
 
 // One transition sound placed in the song (a riser, an impact...)
 struct FxHit
@@ -319,6 +331,46 @@ struct VocalTune
 // one chop of a vocal (a pad): where it is in the recording, in seconds, and the note it's sung on (0: none)
 struct ChopSlice { double start = 0.0, len = 0.0, midi = 0.0; };
 
+// Where a track is silent (the parts of clips you deleted or trimmed away), as stretches of ticks:
+// 64 ticks a bar (a 1/64 note), so a clip can be trimmed or cut anywhere, not just on bars.
+constexpr int kTicksPerBar = 1024; // (fine enough to trim, cut and move anywhere; songs saved with 64 are converted when loaded)
+struct Spans
+{
+    std::map<int, int> m; // start -> end (end not included), never overlapping or touching
+    void add (int a, int b)
+    {
+        if (b <= a) return;
+        auto it = m.upper_bound (a);
+        if (it != m.begin()) { auto p = std::prev (it); if (p->second >= a) { a = p->first; b = std::max (b, p->second); it = m.erase (p); } }
+        while (it != m.end() && it->first <= b) { b = std::max (b, it->second); it = m.erase (it); }
+        m[a] = b;
+    }
+    void remove (int a, int b)
+    {
+        if (b <= a) return;
+        std::vector<std::pair<int, int>> keep;
+        for (auto it = m.begin(); it != m.end();)
+        {
+            if (it->second <= a || it->first >= b) { ++it; continue; }
+            if (it->first < a) keep.push_back ({ it->first, a });
+            if (it->second > b) keep.push_back ({ b, it->second });
+            it = m.erase (it);
+        }
+        for (auto& [x, y] : keep) m[x] = y;
+    }
+    bool covers (int t) const { auto it = m.upper_bound (t); if (it == m.begin()) return false; --it; return t < it->second; }
+    bool any (int a, int b) const { for (auto& [x, y] : m) if (x < b && y > a) return true; return false; }
+    bool covers (int a, int b) const { auto it = m.upper_bound (a); if (it == m.begin()) return false; --it; return it->first <= a && it->second >= b; }
+    // the first tick at or after t where silence starts or ends (or `limit`)
+    int nextEdge (int t, int limit) const
+    {
+        int best = limit;
+        for (auto& [x, y] : m) { if (x > t) best = std::min (best, x); if (y > t) best = std::min (best, y); }
+        return best;
+    }
+    bool empty() const { return m.empty(); }
+};
+
 struct Part
 {
     std::string name;
@@ -348,6 +400,21 @@ struct Part
     std::set<int> stutterBars;       // the last beat stutters
     std::set<int> gapBars;           // the last beat drops out (right before a chorus hits)
     std::set<int> swellBars;         // a reversed swell of the loop rising into the next bar
+    juce::uint32 colour = 0;         // its colour in the arrangement, if you picked one
+    juce::String group;              // the group (folder) it's in, by name (empty: none)
+    bool midi = false;               // a MIDI track: notes you write yourself (it can start empty), on its sound
+    bool resound = false;            // "change its sound": its notes played on a one-shot from your library (samplePath), chords and all
+    juce::String grains;             // a Grains MIDI track: the Grains settings (JSON); its notes play samplePath through the grain engine
+    juce::uint32 flipSeed = 0;       // a flipped sample: its slices re-ordered, reversed, stuttered (0 = played as it is)
+    int flipAmount = 2;              // 1 light, 2 medium, 3 heavy
+    Spans silent;                    // the stretches you deleted or trimmed away (ticks: kTicksPerBar a bar)
+    std::map<int, int> barFrom;
+    std::set<int> splitTicks;        // where you cut its clips (ticks)
+    // clips moved or copied off the grid: [dst0, dst1) plays the track from src0 on (in ticks, fractions allowed),
+    // with the stretches that were silent in it then (mask, in source ticks). Played over everything else, last wins.
+    struct MovedClip { double dst0 = 0, dst1 = 0, src0 = 0; std::vector<std::pair<double, double>> mask; };
+    std::vector<MovedClip> moved;
+    std::map<int, int> slotShift;    // a sample that follows the song's chords: semitones it moves, each half bar         // where you cut its clips (a clip starts at each of these bars)      // clips you copied (option-drag) or moved: this bar plays that bar's sound        // bars you deleted from this track in the arrangement (it's silent there)
     std::vector<FxHit> fxHits;       // Fx parts: the transition sounds and where they land
     float mixDb = 0.0f;              // where it sits in the mix vs. its kind's usual level (lead up, background down)
     int regionStart = 0, regionBars = 0; // loops: play only this part of the sample (in the song's bars; 0 = all of it)

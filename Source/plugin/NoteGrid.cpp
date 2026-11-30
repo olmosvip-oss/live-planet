@@ -51,6 +51,26 @@ NoteGrid::NoteGrid (LivePlanetProcessor& p, const lp::ui::Theme*& theme) : proc 
     setup (clearBtn, "erase the notes in the bars you picked (or the ones you see)");
     setup (undoBtn, "undo your last change (Cmd + Z)");
     setup (bigBtn, "make the note editor bigger");
+    // the less used tools in one menu (fewer buttons): copy the bars, clear, undo, a bigger editor
+    setup (moreBtn, "copy the bars you picked, clear them, undo, or make the editor bigger");
+    for (auto* b : { &fillSection, &fillAll, &clearBtn, &undoBtn, &bigBtn }) b->setVisible (false);
+    moreBtn.onClick = [this]
+    {
+        PopupMenu m;
+        m.addItem (1, "Copy to the rest of the section");
+        m.addItem (2, "Copy to " + fillAll.getButtonText());
+        m.addItem (3, "Clear these bars");
+        m.addSeparator();
+        m.addItem (4, "Undo (Cmd + Z)");
+        m.addItem (5, bigBtn.getToggleState() || bigBtn.getButtonText() == "smaller" ? "Smaller editor" : "Bigger editor");
+        SafePointer<Component> self (this);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreBtn), [this, self] (int r)
+        {
+            if (self == nullptr) return;
+            if (r == 1) fillSection.triggerClick(); else if (r == 2) fillAll.triggerClick(); else if (r == 3) clearBtn.triggerClick();
+            else if (r == 4) undoBtn.triggerClick(); else if (r == 5) bigBtn.triggerClick();
+        });
+    };
     zoomOut.onClick = [this] { zoomAround (1.6, gridArea().getCentreX()); };
     zoomIn.onClick = [this] { zoomAround (1.0 / 1.6, gridArea().getCentreX()); };
     fitBtn.onClick = [this] { setView (0.0, totalBeats()); };
@@ -122,12 +142,7 @@ void NoteGrid::load (int trackIndex)
 // its sound on every note (made in the background)
 void NoteGrid::loadSound()
 {
-    ++proc.printsRunning;
-    Thread::launch ([&pr = proc, t = track]
-    {
-        pr.liveDrums.setKit (pr.songJob.noteSounds (t, 12, 96));
-        --pr.printsRunning;
-    });
+    proc.loadTrackSound (track); // (a Grains track: its grain engine with its settings, like the Grains page)
 }
 
 // ---- the timeline and the notes' rows
@@ -211,7 +226,7 @@ void NoteGrid::hear (int pitch, double beats)
     if (proc.drumLoopPlaying() || pitch == lastHeard) return;
     lastHeard = pitch;
     const double bpm = std::max (40.0, proc.songBpm.load());
-    proc.liveDrums.audition (pitch, 0.85f, jlimit (0.12, 1.2, beats * 60.0 / bpm));
+    proc.trackNote (track, pitch, 0.85f, jlimit (0.12, 1.2, beats * 60.0 / bpm));
 }
 
 void NoteGrid::sendLoop()
@@ -315,7 +330,7 @@ void NoteGrid::mouseDown (const MouseEvent& e)
     // the keyboard: hear that note
     if (e.position.x < ga.getX() && e.position.y >= ga.getY() && e.position.y < ga.getBottom())
     {
-        proc.liveDrums.audition (pitchAt (e.position.y), 0.85f, 0.6);
+        proc.trackNote (track, pitchAt (e.position.y), 0.85f, 0.6);
         return;
     }
     if (! ga.contains (e.position)) return;
@@ -509,6 +524,28 @@ bool NoteGrid::keyPressed (const KeyPress& k)
         changed();
         return true;
     }
+    // the computer keyboard plays the track's sound, like the drum kit's keys (an 808: low, one note at a time)
+    if (! k.getModifiers().isCommandDown() && ! k.getModifiers().isCtrlDown() && ! k.getModifiers().isAltDown())
+    {
+        if (keyOctave < 0) keyOctave = bass ? 2 : 4;
+        const auto ch = (char) std::tolower ((int) k.getTextCharacter());
+        if (ch == 'z' || ch == 'x')
+        {
+            keyOctave = jlimit (0, 7, keyOctave + (ch == 'x' ? 1 : -1));
+            proc.trackNote (track, 12 * (keyOctave + 1), 0.6f, 0.25); // (a short blip at the new octave's C)
+            return true;
+        }
+        static const char* piano = "awsedftgyhujkolp;";
+        if (const char* at = std::strchr (piano, ch); at != nullptr && ch != 0)
+        {
+            const int code = k.getKeyCode();
+            if (heldPianoKeys.count (code)) return true; // held down: once, not over and over
+            const int pitch = jlimit (0, 127, 12 * (keyOctave + 1) + (int) (at - piano));
+            heldPianoKeys[code] = pitch;
+            proc.trackNote (track, pitch, k.getModifiers().isShiftDown() ? 1.0f : 0.85f, 8.0); // (held until the key is let go)
+            return true;
+        }
+    }
     return false;
 }
 
@@ -599,11 +636,7 @@ void NoteGrid::resized()
     fitBtn.setBounds (top.removeFromLeft (96)); top.removeFromLeft (4);
     resBtn.setBounds (top.removeFromLeft (52)); top.removeFromLeft (4);
     keyBtn.setBounds (top.removeFromLeft (84));
-    bigBtn.setBounds (top.removeFromRight (70)); top.removeFromRight (6);
-    undoBtn.setBounds (top.removeFromRight (56)); top.removeFromRight (6);
-    clearBtn.setBounds (top.removeFromRight (56)); top.removeFromRight (6);
-    fillAll.setBounds (top.removeFromRight (130)); top.removeFromRight (6);
-    fillSection.setBounds (top.removeFromRight (124));
+    moreBtn.setBounds (top.removeFromRight (64));
     setPitchView (lowPitch);
 }
 
@@ -806,6 +839,14 @@ void NoteGrid::paint (Graphics& g)
     g.setColour (outside > 0 && ! (waitingForRender || dirty) ? Colour (0xfff2a33a) : t.inkDim);
     g.drawText (waitingForRender || dirty ? String ("RECORDING YOUR CHANGES...")
                 : outside > 0 ? String (outside) + String (outside == 1 ? " NOTE IS" : " NOTES ARE") + " OUTSIDE THE KEY (ORANGE): DRAG THEM UP OR DOWN TO FIX"
-                : String ("CLICK: ADD   |   DRAG: MOVE   |   DRAG ITS END: LONGER   |   DOUBLE-CLICK OR DELETE: ERASE   |   OPTION-CLICK: SLIDE   |   SHIFT-DRAG: PICK SEVERAL   |   SCROLL: UP / DOWN, SHIFT: ALONG"),
+                : String ("CLICK: ADD   |   DRAG: MOVE   |   DRAG ITS END: LONGER   |   DOUBLE-CLICK OR DELETE: ERASE   |   OPTION-CLICK: SLIDE   |   SHIFT-DRAG: PICK SEVERAL   |   KEYS A-K: PLAY, Z / X: OCTAVE"),
                 Rectangle<float> (12.0f, ga.getBottom() + 4.0f, ga.getRight() - 12.0f, 16.0f), Justification::centredLeft, true);
+}
+
+bool NoteGrid::keyStateChanged (bool)
+{
+    for (auto it = heldPianoKeys.begin(); it != heldPianoKeys.end();)
+        if (KeyPress::isKeyCurrentlyDown (it->first)) ++it;
+        else { proc.trackNoteOff (track, it->second); it = heldPianoKeys.erase (it); }
+    return false;
 }

@@ -55,6 +55,8 @@ struct Params
     float lowCutHz = 90, mudDb = 0, presenceDb = 0, airDb = 0, compAmount = 0.4f, compSpeed = 0.5f, drive = 0.2f, satTone = 0, satMix = 1,
           deess = 0.35f, deessHz = 6500, width = 0.25f, focusHz = 220, delayMix = 0.18f, delayFeedback = 0.35f, delayTone = 0, delayDuck = 0.5f,
           verbSize = 0.5f, verbMix = 0.16f, verbPredelayMs = 20, verbTone = 0, verbDuck = 0.3f, mudHz = 300, presenceHz = 3000, airHz = 10000;
+    bool limitOn = false;
+    float limitGainDb = 0, limitCeilingDb = -1, limitReleaseMs = 120;
     int delayNote = 1;
     // every setting as text (a different chain makes a different print)
     juce::String fingerprint() const
@@ -64,6 +66,7 @@ struct Params
         for (float v : { lowCutHz, mudDb, presenceDb, airDb, compAmount, compSpeed, drive, satTone, satMix, deess, deessHz, width, focusHz,
                          delayMix, delayFeedback, delayTone, delayDuck, verbSize, verbMix, verbPredelayMs, verbTone, verbDuck, mudHz, presenceHz, airHz })
             k << "," << juce::String (v, 3);
+        k << "|L" << (int) limitOn << "," << juce::String (limitGainDb, 2) << "," << juce::String (limitCeilingDb, 2) << "," << juce::String (limitReleaseMs, 0);
         return k << "," << delayNote;
     }
     static Params of (const VocalChain& c)
@@ -76,6 +79,7 @@ struct Params
         p.delayTone = c.delayTone; p.delayDuck = c.delayDuck; p.verbSize = c.verbSize; p.verbMix = c.verbMix; p.verbPredelayMs = c.verbPredelayMs;
         p.verbTone = c.verbTone; p.verbDuck = c.verbDuck; p.delayNote = c.delayNote;
         p.mudHz = c.mudHz; p.presenceHz = c.presenceHz; p.airHz = c.airHz;
+        p.limitOn = c.limitOn; p.limitGainDb = c.limitGainDb; p.limitCeilingDb = c.limitCeilingDb; p.limitReleaseMs = c.limitReleaseMs;
         return p;
     }
 };
@@ -122,7 +126,7 @@ inline double reverbSeconds (const Params& c) { return 0.5 + 4.2 * std::pow ((do
 class Processor
 {
 public:
-    std::atomic<float> compGrDb { 0.0f }, deessGrDb { 0.0f }; // how hard each is working right now (dB, <= 0)
+    std::atomic<float> compGrDb { 0.0f }, deessGrDb { 0.0f }, limitGrDb { 0.0f }; // how hard each is working right now (dB, <= 0)
 
     void prepare (double sampleRate)
     {
@@ -132,6 +136,10 @@ public:
         pre.assign ((size_t) (0.25 * sr) + 4, 0.0f);
         static const double ms[8] = { 29.7, 37.1, 41.1, 43.7, 53.9, 59.3, 67.1, 73.3 };
         for (int i = 0; i < 8; ++i) { fdn[i].assign ((size_t) (ms[i] * 0.0015 * sr * 1.6) + 8, 0.0f); fdnW[i] = 0; damp[i] = 0; }
+        limLook = std::max (8, (int) std::round (0.0015 * sr));            // (1.5 ms ahead)
+        for (auto* d : { &limL, &limR }) d->assign ((size_t) limLook + 1, 0.0f);
+        limNeed.assign ((size_t) limLook, 1.0f);
+        limHold.assign ((size_t) limLook, 1.0f);
         reset();
     }
     void reset()
@@ -144,9 +152,73 @@ public:
         for (auto& b : satTilt) b.reset();
         for (auto& b : deHp) b.reset();
         sideLp.reset(); verbHp.reset(); dcL = dcR = dcInL = dcInR = 0; satIn = satOut = 0;
+        for (auto* d : { &limL, &limR }) std::fill (d->begin(), d->end(), 0.0f);
+        std::fill (limNeed.begin(), limNeed.end(), 1.0f);
+        std::fill (limHold.begin(), limHold.end(), 1.0f);
+        limW = 0; limG = 1.0f; limSlow = 1.0f; limBox = (double) limLook; limPrevL = limPrevR = limPrev2L = limPrev2R = 0.0f;
     }
 
     void process (float* L, float* R, int n, const Params& c, double bpm)
+    {
+        processChain (L, R, n, c, bpm);
+        if (c.on && c.limitOn && n > 0 && sr > 0 && ! limL.empty()) limit (L, R, n, c);
+        else limitGrDb = 0.0f;
+    }
+
+    // the limiter: louder by its gain, and no peak over the ceiling, ever. It looks 1.5 ms ahead, so the gain is already
+    // down when a peak arrives (no clipped edge); it listens between the samples too (the peaks a converter or an MP3 makes
+    // from two loud samples in a row); and it lets go at the release, slower after a long push (it doesn't pump).
+    void limit (float* L, float* R, int n, const Params& c)
+    {
+        const float pre = juce::Decibels::decibelsToGain (juce::jlimit (0.0f, 18.0f, c.limitGainDb));
+        const float ceil = juce::Decibels::decibelsToGain (juce::jlimit (-6.0f, 0.0f, c.limitCeilingDb)) * 0.995f;
+        const float relFast = std::exp (-1.0f / (0.001f * juce::jlimit (10.0f, 800.0f, c.limitReleaseMs) * (float) sr));
+        const float relSlow = std::exp (-1.0f / (0.001f * 4.0f * juce::jlimit (10.0f, 800.0f, c.limitReleaseMs) * (float) sr));
+        const int len = (int) limL.size();
+        float worst = 1.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float l = L[i] * pre, r = R[i] * pre;
+            // the peak here, and between this sample and the last (a cubic through the last four, at 1/4, 1/2, 3/4)
+            float pk = std::max (std::abs (l), std::abs (r));
+            for (float t : { 0.25f, 0.5f, 0.75f })
+            {
+                auto mid = [t] (float a, float b, float x, float y) // b..x, with a before and y after
+                { const float c0 = b, c1 = 0.5f * (x - a), c2 = a - 2.5f * b + 2.0f * x - 0.5f * y, c3 = 0.5f * (y - a) + 1.5f * (b - x);
+                  return ((c3 * t + c2) * t + c1) * t + c0; };
+                pk = std::max (pk, std::abs (mid (limPrev2L, limPrevL, l, l)));
+                pk = std::max (pk, std::abs (mid (limPrev2R, limPrevR, r, r)));
+            }
+            limPrev2L = limPrevL; limPrevL = l; limPrev2R = limPrevR; limPrevR = r;
+            // the gain this moment needs; the lowest needed over the next 1.5 ms, then averaged over the same 1.5 ms: the
+            // gain is all the way down exactly when the peak comes out of the delay (no overshoot, no clicks)
+            const int w = limW % limLook;
+            limNeed[(size_t) w] = pk > ceil ? ceil / pk : 1.0f;
+            float lowest = 1.0f;
+            for (float v : limNeed) lowest = std::min (lowest, v);
+            limBox += (double) lowest - (double) limHold[(size_t) w];
+            limHold[(size_t) w] = lowest;
+            const float target = (float) (limBox / (double) limLook);
+            if (target < limG) limG = target;
+            else
+            {
+                limSlow = limSlow * relSlow + (1.0f - relSlow) * limG; // (a long push lets go slower: no pumping)
+                limG = target + (limG - target) * (limSlow < 0.8f ? relSlow : relFast);
+            }
+            limG = std::min (limG, 1.0f);
+            // out: the sample from 1.5 ms ago at that gain (a hard guard at the ceiling for rounding)
+            const int wr = limW % len, rd = (limW + 1) % len;
+            limL[(size_t) wr] = l; limR[(size_t) wr] = r;
+            L[i] = juce::jlimit (-ceil, ceil, limL[(size_t) rd] * limG);
+            R[i] = juce::jlimit (-ceil, ceil, limR[(size_t) rd] * limG);
+            worst = std::min (worst, limG);
+            if (++limW >= len * limLook) limW = 0;
+        }
+        limitGrDb = juce::Decibels::gainToDecibels (worst, -40.0f);
+    }
+
+private:
+    void processChain (float* L, float* R, int n, const Params& c, double bpm)
     {
         if (! c.on || n <= 0 || sr <= 0) { compGrDb = 0; deessGrDb = 0; return; }
         juce::ScopedNoDenormals noDenormals;
@@ -355,6 +427,10 @@ private:
     std::array<std::vector<float>, 8> fdn;
     int fdnW[8] {};
     float damp[8] {};
+    std::vector<float> limL, limR, limNeed, limHold;
+    int limLook = 72, limW = 0;
+    float limG = 1.0f, limSlow = 1.0f, limPrevL = 0, limPrevR = 0, limPrev2L = 0, limPrev2R = 0;
+    double limBox = 72.0;
 };
 
 // plays the chain over a whole track (the same processor as live, so a print sounds like what you heard)
